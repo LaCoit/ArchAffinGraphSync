@@ -5,6 +5,8 @@ cmake_minimum_required (VERSION 3.19)
 #   https://github.com/GRAPHISOFT/archicad-api-devkit/releases
 set (GS_ADDON_TOOLS_DIR "$ENV{GS_ADDON_TOOLS_DIR}" CACHE PATH "Pasta de archicad-addon-cmake-tools.")
 set (AC_API_DEVKIT_DIR "$ENV{AC_API_DEVKIT_DIR}" CACHE PATH "Pasta Support do API DevKit.")
+# Só serve para compilar objetos GDL, que este Add-On não tem; vazio faria falhar o CompileResources.py.
+set (LP_XML_CONVERTER_FOLDER "nao-usado" CACHE STRING "Pasta do LP_XMLConverter.")
 set (AC_VERSION 30)
 set (AC_ADDON_FOR_DISTRIBUTION OFF CACHE BOOL "")
 

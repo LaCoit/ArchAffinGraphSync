@@ -5,10 +5,6 @@ on:
     paths:
       - 'Archicad_Affinity_GraphicSync/addon/**'
       - '.github/workflows/addon.yml'
-  pull_request:
-    paths:
-      - 'Archicad_Affinity_GraphicSync/addon/**'
-      - '.github/workflows/addon.yml'
   workflow_dispatch:
 
 permissions:
