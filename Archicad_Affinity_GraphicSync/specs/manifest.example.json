@@ -1,9 +1,16 @@
 {
-  "schema_version": "0.3",
+  "schema_version": "0.4",
   "project_id": "PROJECT-DEMO",
   "archicad_version": "30",
   "affinity_version": null,
   "last_sync_utc": null,
+  "destination_documents": [
+    {
+      "destination_document_id": "AFFINITY-DOC-1",
+      "affinity_persistent_uuid": null,
+      "document_path": "affinity/prancha-A-101.af"
+    }
+  ],
   "layouts": [
     {
       "source_layout_guid": "LAYOUT-A",
@@ -12,6 +19,7 @@
       "publisher_item_guid": "PUB-ITEM-A",
       "source_revision": "rev-001",
       "source_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "output_file_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "metadata_hash": null,
       "representation": "editable_vector",
       "status": "new",
@@ -44,7 +52,6 @@
       "destination_document_id": "AFFINITY-DOC-1",
       "instance_name": "Planta técnica",
       "instance_state": "linked",
-      "detached": false,
       "created_from_instance_id": null,
       "last_applied_source_hash": null,
       "placement_transform": null,
@@ -56,7 +63,6 @@
       "destination_document_id": "AFFINITY-DOC-1",
       "instance_name": "Planta humanizada",
       "instance_state": "linked",
-      "detached": false,
       "created_from_instance_id": "INST-TECH",
       "last_applied_source_hash": null,
       "placement_transform": null,

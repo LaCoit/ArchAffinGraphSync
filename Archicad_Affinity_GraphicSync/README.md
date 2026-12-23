@@ -1,8 +1,8 @@
 # Archicad–Affinity Graphic Sync
 
-**Versão do dossier:** 0.3 — arquitetura corrigida e modelo de instâncias por Layout  
+**Versão do dossier:** 0.4 — factos verificados nas APIs, contrato e schema corrigidos  
 **Data:** 23-12-2026  
-**Alvo inicial:** Windows 11 · Archicad 30 · Affinity Designer (versão exata a fixar na Fase 0)
+**Alvo inicial:** Windows 11 · Archicad 30 · Affinity (app unificada, com scripting; versão exata a fixar na Fase 0). O Affinity Designer 2 não é o alvo: a documentação de scripting descreve a app nova.
 
 ## Objetivo
 
@@ -21,14 +21,14 @@ Exemplo: `Layout — Planta Técnica` e `Layout — Planta Humanizada` são duas
 - Unidade de sincronização inicial: **Layout completo**.
 - Um PDF por Layout através do Publisher, em staging.
 - O motor cria um manifesto e calcula diferenças.
-- Vetor editável é o objetivo principal; PDF ligado/híbrido é fallback quando a conversão não for fiável.
+- Vetor editável é o objetivo principal; PDF ligado/híbrido é fallback quando a conversão não for fiável, com colocação inicial manual (o SDK 3.3.4 não expõe colocação de PDF/SVG).
 - Sincronização manual e explícita; não prometer background/live sync.
 - Duplicação no Affinity cria uma nova instância ligada, não uma cópia sem identidade.
 - Objetos individuais dentro do Layout são identificados e reconciliados quando possível, mas sincronização seletiva por Drawing só entra numa fase posterior.
 
 ## Estado de maturidade
 
-Este ZIP é um dossier de especificação, não contém um Add-On funcional nem prova que todas as APIs permitem as operações propostas. As capacidades condicionadas por SDK/API têm critérios de bloqueio e testes próprios.
+Este ZIP é um dossier de especificação, com um script de teste por correr; não contém um Add-On funcional nem prova que todas as APIs permitem as operações propostas. As capacidades condicionadas por SDK/API têm critérios de bloqueio e testes próprios.
 
 ## Ordem de leitura
 
@@ -45,8 +45,10 @@ Este ZIP é um dossier de especificação, não contém um Add-On funcional nem 
 ## Estrutura
 
 - `docs/`: requisitos, arquitetura, pipelines, roadmap, testes e decisões.
+- `spikes/affinity/`: script de teste das capacidades do Affinity e instruções.
 - `research/`: fontes e perguntas abertas.
 - `specs/`: contratos de dados e schema JSON.
+- `tools/validate_manifest.py`: valida um manifesto (schema + regras entre entidades), só com Python 3 e sem dependências.
 - `AGENT_GUIDE.md`: instruções de controlo do agente/programador.
 - `CHANGELOG.md`: histórico do dossier.
 

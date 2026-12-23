@@ -35,3 +35,24 @@ Registar aqui cada sessão de trabalho. Não apagar entradas anteriores.
 4. Criar PDF sintético com ordem controlada de texto/trama/linhas.
 5. Testar PDFium e comparar saída SVG.
 6. Inspecionar API SDK Affinity para operações de importar/colocar/organizar grupos.
+
+## Entrada 002 — 23-12-2026 — Revisão do dossier e leitura das APIs
+
+Só leitura de documentação; nenhum teste em Archicad ou Affinity.
+
+### FACT (documentado)
+- DevKit 30: Windows e macOS, MSVC v143; Linux não é mencionado.
+- `API_PublishPars` só tem `guid` e `path`; a documentação não diz que GUIDs `selectedLinks` espera.
+- `ACAPI_Drawing_CheckDrawingStatus` e `ACAPI_Drawing_Update_Drawings` permitem verificar e atualizar Drawings.
+- Affinity SDK 3.3.4: tags chave/valor por nó, UUID persistente por documento, duplicação, reordenação, comandos compostos, undo e ficheiros.
+- Affinity SDK 3.3.4: não foi encontrado comando para colocar PDF/SVG nem para religar recursos.
+
+### Não confirmado
+- A resposta do fórum Graphisoft sobre importação de PDF e o artigo de Publisher Sets devolveram HTTP 403; mantêm-se com base na consulta anterior.
+
+### Hipóteses novas
+- As tags sobrevivem a guardar/reabrir e são copiadas na duplicação.
+- `persistentUuid` repete-se em Guardar Como.
+
+### Consequência
+- Entrada 001 previa SVG como primeira representação editável; passa a cena JSON → nós nativos (ADR-007).

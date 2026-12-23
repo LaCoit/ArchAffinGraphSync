@@ -9,13 +9,13 @@ Fixar build Archicad 30, versão Affinity/SDK, DevKit, sistema operativo, projet
 
 ## Fase 1 — Publisher e identidade de Layout
 
-Criar Publisher Set dedicado; enumerar itens; resolver `source_layout_guid` vs `publisher_item_guid`; publicar dois Layouts separados; alterar um e republicar apenas esse.  
+Criar Publisher Set dedicado; enumerar itens; resolver `source_layout_guid` vs `publisher_item_guid`; publicar dois Layouts separados; alterar um e confirmar que só esse muda de hash normalizado.  
 **Bloqueio:** se não for possível mapear com segurança item Publisher para Layout, usar Publisher Set por Layout como fallback e documentar.
 
-## Fase 2 — Contrato e manifesto v0.3
+## Fase 2 — Contrato e manifesto v0.4
 
-Implementar schema `layouts[]`, `objects[]`, `instances[]`, `overrides[]`; SHA-256; validação; migração/versionamento.  
-**Aceitação:** exemplo válido passa schema; duplicação cria instância nova que referencia o mesmo Layout; instâncias não partilham overrides.
+Implementar schema `destination_documents[]`, `layouts[]`, `objects[]`, `instances[]`, `overrides[]`; SHA-256; validação; migração/versionamento.  
+**Aceitação:** exemplo válido passa `tools/validate_manifest.py`; duplicação cria instância nova que referencia o mesmo Layout; instâncias não partilham overrides.
 
 ## Fase 3 — PDF parser e identidade de objetos
 
@@ -24,7 +24,9 @@ Provar enumeração/ordem de pintura, texto, paths, fills, clipping, transparên
 
 ## Fase 4 — Affinity capability spike (gate obrigatório)
 
-Testar documento ativo, import/placing, grupos, IDs persistentes, duplicação, z-order, substituição, overrides, Undo/Redo, guardar/reabrir.  
+**Executar logo após a Fase 0.** Não depende do Archicad nem do parser e pode invalidar a arquitetura; a numeração mantém-se para não quebrar referências. Script e instruções: `spikes/affinity/README.md`.
+
+Testar documento ativo, criação de nós nativos, grupos, IDs persistentes em tags, duplicação, z-order, substituição, overrides, Undo/Redo, guardar/reabrir.  
 **Aceitação:** prova de que IDs e relação de instância sobrevivem a guardar/fechar/reabrir. Se falhar, parar e rever arquitetura antes de escrever o adapter completo.
 
 ## Fase 5 — Reconciliação de uma instância
@@ -52,4 +54,4 @@ Instalador, assinatura, licenças de dependências, matriz de versões e documen
 
 ## Ordem de prioridade
 
-Não começar por sincronização por Drawing nem por UI sofisticada. Primeiro provar: Publisher → PDF por Layout → manifesto → parser → uma instância Affinity → duplicação ligada.
+Não começar por sincronização por Drawing nem por UI sofisticada. Primeiro provar: capability spike Affinity (Fase 4) → Publisher → PDF por Layout → manifesto → parser → uma instância Affinity → duplicação ligada.

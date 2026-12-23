@@ -31,8 +31,8 @@ flowchart TD
 - Add-On: C++, DevKit 30, CMake, Visual Studio 2022/MSVC v143, conforme exemplos oficiais do DevKit.
 - Engine: escolher C++ ou Rust após o spike de parser; não manter duas implementações.
 - PDF: PDFium como primeira experiência, não como garantia de extração perfeita. Testar ordem de pintura, texto, clipping, transparência, patterns, imagens e Form XObjects.
-- SVG: formato intermédio editável para objetos suportados; PDF ligado/híbrido como fallback.
-- Affinity: JavaScript SDK oficial, com versão exata fixada na Fase 0. Não afirmar suporte a IDs persistentes, grupos, reordenação ou substituição até os testes o confirmarem.
+- Formato intermédio: cena JSON (paths, texto, fills, traços, grupos, ordem) que o Adapter lê e recria como nós Affinity nativos. O SDK 3.3.4 não tem comando para colocar SVG/PDF num documento aberto; SVG serve só para diagnóstico ou importação manual.
+- Affinity: JavaScript SDK oficial, com versão exata fixada na Fase 0. As operações declaradas no SDK estão em `docs/04`, secção 6; declaração não é teste, por isso continuam condicionadas ao spike.
 
 ## 4. Modelo de estado
 
@@ -53,10 +53,10 @@ A relação principal é `Source Layout → N Destination Instances`. O esquema 
 ## 6. Estratégia de reconciliação
 
 Para cada Layout publicado:
-1. Validar output e calcular hash.
+1. Validar output e calcular o hash do conteúdo normalizado (`docs/10`, secção 9).
 2. Comparar com o último Source Snapshot.
 3. Construir diff de objetos, marcando matching ambíguo como unresolved.
-4. Enumerar todas as Destination Instances ligadas ao Layout.
+4. Enumerar todas as Destination Instances ligadas ao Layout e resolver IDs repetidos por cópia (`docs/10`, secção 10).
 5. Reconciliar cada instância independentemente com o seu Override Ledger.
 6. Criar backup e mostrar preview.
 7. Aplicar transação apenas após confirmação.

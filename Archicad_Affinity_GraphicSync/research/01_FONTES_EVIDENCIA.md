@@ -30,7 +30,7 @@ Consulta inicial em 23-12-2026. Prioridade a documentação oficial Graphisoft e
 ## Affinity
 
 - [Affinity SDK](https://sdk.affinity.studio/)
-  - SDK JavaScript, referência API e declarações TypeScript; versão consultada 3.3.4.
+  - SDK JavaScript, referência API e declarações TypeScript; versão consultada 3.3.4: [declarações TypeScript](https://sdk.affinity.studio/3.3.4/affinity.d.ts) e [JSLib com exemplos](https://sdk.affinity.studio/3.3.4/JSLib.zip).
 - [Scripting in Affinity](https://www.affinity.studio/help/scripting-in-affinity/)
   - O que os scripts fazem e não fazem; beta; sem execução contínua/event-driven em background.
 - [Scripting examples](https://www.affinity.studio/help/scripting-examples/)
@@ -48,7 +48,7 @@ Consulta inicial em 23-12-2026. Prioridade a documentação oficial Graphisoft e
 ## Bibliotecas a investigar
 
 ### PDFium
-- [PDFium — GitHub](https://pdfium.googlesource.com/pdfium/)
+- [PDFium — repositório oficial](https://pdfium.googlesource.com/pdfium/)
 - [PDFium public API headers](https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/)
 - [PDFium license](https://pdfium.googlesource.com/pdfium/+/refs/heads/main/LICENSE)
 - Objetivo: avaliar enumeração de objetos PDF e acesso a paths/texto/transformações. A reconstrução completa de todos os operadores e estados gráficos ainda exige prova de conceito.

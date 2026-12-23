@@ -16,3 +16,15 @@
 - Limitado o MVP à sincronização por Layout; Drawings individuais passam a fase posterior.
 - Adicionado capability spike obrigatório para provar IDs persistentes, duplicação, z-order, substituição e preservação de overrides no Affinity SDK.
 - Atualizados roadmap, testes, decisões e instruções do agente.
+
+## 0.4 — 23-12-2026
+- Contrato: o Add-On publica e indica o PDF de cada Layout; `job_id` passa a existir no pedido; estados e erros definidos.
+- Schema (incompatível com 0.3): novo `destination_documents`; `output_file_hash` separado de `source_hash`; nome e dimensões da página obrigatórios; removido `detached` (duplicava `instance_state`) e o override `deletion` (duplicava `deleted_object_ids`); caminhos só relativos; `placement_transform` definido.
+- Deteção de alterações por conteúdo normalizado em vez dos bytes do PDF.
+- SVG substituído por cena JSON → nós Affinity nativos, porque o SDK 3.3.4 não coloca SVG/PDF.
+- FR-03 revisto; evitar republicação passa a FR-03b (P2).
+- Regra para IDs repetidos por duplicação manual no Affinity.
+- Capability spike do Affinity antecipado para logo após a Fase 0.
+- Alvo clarificado: app Affinity unificada, não Designer 2.
+- Adicionado `tools/validate_manifest.py`.
+- Adicionado `spikes/affinity/`: script do capability spike, ainda por correr no Affinity real.

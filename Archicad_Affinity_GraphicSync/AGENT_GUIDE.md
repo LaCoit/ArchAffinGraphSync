@@ -11,7 +11,7 @@ Desenvolver uma ponte controlada entre Archicad 30 e Affinity para sincronizar L
 - Cada tipo de planta/documentação gerido separadamente é um Layout próprio no Archicad.
 - Cada Layout tem identidade própria (`source_layout_guid`). Não usar nome do Layout como identidade.
 - Uma instância no Affinity aponta para exatamente um `source_layout_guid`.
-- Duplicar uma instância no Affinity cria novo `destination_instance_id`, mantendo o mesmo `source_layout_guid` e `destination_document_id` (ou documento de destino correto), com overrides independentes.
+- Duplicar uma instância no Affinity cria novo `destination_instance_id`, mantendo o mesmo `source_layout_guid`, com overrides independentes. O `destination_document_id` é o do documento onde a cópia ficou.
 - Layouts diferentes no Archicad são origens diferentes, mesmo que visualmente semelhantes.
 - Não converter automaticamente uma duplicação Affinity em novo Layout Archicad.
 
@@ -62,7 +62,7 @@ Desenvolver uma ponte controlada entre Archicad 30 e Affinity para sincronizar L
 4. Criar o menor teste que possa provar ou refutar a hipótese.
 5. Registar versões, ambiente, input, passos, output e resultado.
 6. Atualizar schema e documentos em conjunto quando o modelo de dados mudar.
-7. Validar JSON/schema e exemplos antes de entregar.
+7. Validar JSON/schema e exemplos antes de entregar: `python3 tools/validate_manifest.py specs/manifest.example.json`.
 8. Não avançar se critérios de bloqueio não forem cumpridos.
 
 ## 8. Regras de engenharia
@@ -73,7 +73,8 @@ Desenvolver uma ponte controlada entre Archicad 30 e Affinity para sincronizar L
 - `source_object_id` identifica um objeto gráfico dentro de um Layout; não é o ID da instância.
 - Overrides são indexados por instância + objeto + propriedade.
 - Tombstones são por instância; apagar localmente numa cópia não apaga noutra.
-- Hashes SHA-256; não usar timestamps como única deteção.
+- Hashes SHA-256 sobre conteúdo normalizado, nunca sobre os bytes do PDF; não usar timestamps como única deteção.
+- IDs repetidos no documento Affinity indicam cópia feita pelo utilizador: resolver antes de escrever (`docs/10`, secção 10).
 - Escrita atómica, transações, backups e logs.
 - Adaptadores de formato separados do núcleo.
 - Validar paths e não executar conteúdo vindo de manifestos.

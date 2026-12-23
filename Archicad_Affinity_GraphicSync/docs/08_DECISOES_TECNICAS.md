@@ -19,7 +19,7 @@
 **Estado:** PDF como primeira via de publicação; DWG/DXF pode ser avaliado, sem assumir equivalência.
 
 ## ADR-007 — Vetorização
-**Estado:** hipótese. PDFium → SVG para subset suportado; PDF ligado/híbrido como fallback. Fidelidade deve ser medida.
+**Estado:** hipótese. PDFium → cena JSON → nós Affinity nativos para o subset suportado (substitui SVG, que o SDK 3.3.4 não coloca); PDF ligado/híbrido como fallback, com colocação e atualização manuais. Fidelidade deve ser medida.
 
 ## ADR-008 — Affinity SDK
 **Estado:** gate de capacidade obrigatório. Não assumir IDs persistentes, manipulação completa de grupos, z-order, background ou plugin nativo.
@@ -38,3 +38,12 @@
 
 ## ADR-013 — Identidade de objetos
 **Estado:** hipótese a validar. `source_object_id` é scoped por Layout. PDF não garante ID nativo por primitiva; matching ambíguo bloqueia atualização automática.
+
+## ADR-014 — Deteção de alterações
+**Estado:** aceite; normalização por provar. Comparar o hash do conteúdo normalizado, não o dos bytes: um PDF republicado pode mudar só em datas e identificadores. Não foi encontrado na API um carimbo de modificação por Layout, por isso o MVP publica os Layouts selecionados e só depois decide se mudaram.
+
+## ADR-015 — Quem publica
+**Estado:** aceite. O Add-On publica e entrega os PDFs; o Engine processa. Ver `specs/job-contract.md`.
+
+## ADR-016 — Identidade no Affinity
+**Estado:** hipótese a validar no spike. IDs em tags personalizadas dos nós. IDs repetidos são tratados como cópia por resolver.

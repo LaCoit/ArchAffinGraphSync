@@ -19,10 +19,12 @@
 7. Apagar localmente um objeto em A2; confirmar tombstone apenas em A2.
 8. Detach A2; confirmar A1 continua ligada.
 9. Guardar, fechar e reabrir Affinity; confirmar IDs e ligações persistem.
+10. Duplicar A1 com copiar/colar e com Ctrl+J; confirmar que o ID repetido é detetado e que nada é escrito antes de a cópia receber ID novo.
+11. Usar Guardar Como e copiar o ficheiro no explorador; registar se `persistentUuid` se repete.
 
 ## 3. Parser e fidelidade
 
-Comparar PDF de origem, SVG gerado e resultado Affinity. Testar texto sobre trama, cotas, fills, hatches, fontes, clipping, transparências, símbolos, imagens, linhas finas e ordem de pintura.
+Comparar PDF de origem, cena JSON gerada e resultado Affinity. Testar texto sobre trama, cotas, fills, hatches, fontes, clipping, transparências, símbolos, imagens, linhas finas e ordem de pintura.
 
 ## 4. Preservação e segurança
 
@@ -30,7 +32,7 @@ Comparar PDF de origem, SVG gerado e resultado Affinity. Testar texto sobre tram
 - Backup recuperável antes de cada sync.
 - Interromper processo a meio sem corromper documento/manifesto.
 - Matching ambíguo não escreve.
-- Repetir sync sem alterações não produz alterações.
+- Repetir sync sem alterações não produz alterações, mesmo com o PDF republicado.
 - Tombstones e overrides são por instância.
 
 ## 5. Gate de capacidade Affinity

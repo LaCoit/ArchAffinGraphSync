@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Archicad Affinity Graphic Sync Manifest v0.3",
+  "title": "Archicad Affinity Graphic Sync Manifest v0.4",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
     "project_id",
     "archicad_version",
+    "destination_documents",
     "layouts",
     "objects",
     "instances",
@@ -14,7 +15,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "0.3"
+      "const": "0.4"
     },
     "project_id": {
       "type": "string",
@@ -36,6 +37,12 @@
         "null"
       ],
       "format": "date-time"
+    },
+    "destination_documents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/destinationDocument"
+      }
     },
     "layouts": {
       "type": "array",
@@ -68,9 +75,12 @@
       "additionalProperties": false,
       "required": [
         "source_layout_guid",
+        "source_layout_name",
         "source_hash",
         "representation",
-        "status"
+        "status",
+        "page_width_mm",
+        "page_height_mm"
       ],
       "properties": {
         "source_layout_guid": {
@@ -94,13 +104,23 @@
         },
         "source_hash": {
           "type": "string",
-          "pattern": "^[a-fA-F0-9]{64}$"
+          "pattern": "^[a-fA-F0-9]{64}$",
+          "description": "SHA-256 do conteúdo normalizado (ver docs/10, secção 9). Não é o hash dos bytes do PDF."
+        },
+        "output_file_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-fA-F0-9]{64}$",
+          "description": "SHA-256 dos bytes do PDF; serve só para integridade."
         },
         "metadata_hash": {
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "pattern": "^[a-fA-F0-9]{64}$"
         },
         "representation": {
           "enum": [
@@ -123,7 +143,10 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "minLength": 1,
+          "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(?:.*[/\\\\])?\\.\\.(?:[/\\\\]|$)).+$",
+          "description": "Caminho relativo à pasta do projeto; sem raiz, unidade ou \"..\"."
         },
         "page_width_mm": {
           "type": "number",
@@ -160,10 +183,12 @@
       ],
       "properties": {
         "source_layout_guid": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "source_object_id": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "source_parent_id": {
           "type": [
@@ -188,7 +213,8 @@
           ]
         },
         "object_type": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "identity_method": {
           "enum": [
@@ -237,10 +263,6 @@
             "conflict"
           ]
         },
-        "detached": {
-          "type": "boolean",
-          "default": false
-        },
         "created_from_instance_id": {
           "type": [
             "string",
@@ -252,19 +274,36 @@
             "string",
             "null"
           ],
-          "pattern": "^([a-fA-F0-9]{64})?$"
+          "pattern": "^[a-fA-F0-9]{64}$"
         },
         "placement_transform": {
           "type": [
             "object",
             "null"
-          ]
+          ],
+          "additionalProperties": false,
+          "required": [
+            "matrix"
+          ],
+          "properties": {
+            "matrix": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 6,
+              "maxItems": 6
+            }
+          },
+          "description": "Matriz afim [a,b,c,d,tx,ty]; translação em mm."
         },
         "deleted_object_ids": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "uniqueItems": true,
+          "description": "Tombstones: única representação de eliminações locais."
         }
       }
     },
@@ -277,26 +316,30 @@
         "source_object_id",
         "property",
         "override_type",
+        "local_value",
         "base_source_hash",
         "override_status"
       ],
       "properties": {
         "destination_instance_id": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "source_layout_guid": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "source_object_id": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "property": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "override_type": {
           "enum": [
             "visibility",
-            "deletion",
             "text",
             "fill",
             "stroke",
@@ -329,6 +372,37 @@
             "boolean",
             "null"
           ]
+        }
+      }
+    },
+    "destinationDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination_document_id",
+        "document_path"
+      ],
+      "properties": {
+        "destination_document_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "affinity_persistent_uuid": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Document.persistentUuid do SDK; comportamento em Guardar Como por testar."
+        },
+        "document_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(?:.*[/\\\\])?\\.\\.(?:[/\\\\]|$)).+$",
+          "description": "Caminho relativo à pasta do projeto; sem raiz, unidade ou \"..\"."
         }
       }
     }

@@ -16,11 +16,11 @@ Um Layout Archicad (`source_layout_guid`) pode ter N instâncias Affinity. Dupli
 
 ## 4. Overrides e conflitos
 
-Rastrear visibility, deletion, text, fill, stroke, transform, geometry, z-order, mask e outras propriedades. Se origem e destino alterarem a mesma propriedade desde a base, criar conflito; não escolher silenciosamente. Opções: Source, Local ou Duplicate as Independent, após preview.
+Rastrear visibility, text, fill, stroke, transform, geometry, z-order, mask e outras propriedades; eliminações são tombstones (secção 5), não overrides. Se origem e destino alterarem a mesma propriedade desde a base, criar conflito; não escolher silenciosamente. Opções: Source, Local ou Duplicate as Independent, após preview.
 
 ## 5. Tombstones
 
-Uma eliminação local é registada por `destination_instance_id` e `source_object_id`. A sincronização não recria o objeto nessa instância até Restore explícito. Outras instâncias da mesma origem não são afetadas.
+Uma eliminação local é registada em `instances[].deleted_object_ids`, identificada por `destination_instance_id` e `source_object_id`. A sincronização não recria o objeto nessa instância até Restore explícito. Outras instâncias da mesma origem não são afetadas.
 
 ## 6. Identidade
 
