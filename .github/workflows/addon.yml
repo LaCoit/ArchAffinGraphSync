@@ -56,6 +56,27 @@ jobs:
           if ($hash -ne $env:DEVKIT_SHA256) { Write-Error "SHA-256 inesperado: $hash"; exit 1 }
           Expand-Archive "$env:RUNNER_TEMP/devkit.zip" "$env:RUNNER_TEMP/devkit"
 
+      # Sem as variáveis do repositório ficam os IDs 1/1, que só a versão DEMO do Archicad aceita.
+      - name: Aplicar os IDs de programador
+        id: ids
+        env:
+          DEVELOPER_ID: ${{ vars.ARCHICAD_DEVELOPER_ID }}
+          LOCAL_ID: ${{ vars.ARCHICAD_LOCAL_ID }}
+        run: |
+          $kind = 'DEMO'
+          if ($env:DEVELOPER_ID -or $env:LOCAL_ID) {
+            if ($env:DEVELOPER_ID -notmatch '^\d{1,10}$' -or $env:LOCAL_ID -notmatch '^\d{1,10}$') {
+              Write-Error 'ARCHICAD_DEVELOPER_ID e ARCHICAD_LOCAL_ID têm de ser ambos números decimais.'; exit 1
+            }
+            $file = "$env:ADDON_DIR/RFIX/AddOnFix.grc"
+            $text = Get-Content $file -Raw
+            $new = $text.Replace('1 /* developer ID */', "$env:DEVELOPER_ID /* developer ID */").Replace('1 /* local ID */', "$env:LOCAL_ID /* local ID */")
+            if ($new -eq $text) { Write-Error 'IDs não substituídos no AddOnFix.grc'; exit 1 }
+            Set-Content $file $new -NoNewline
+            $kind = 'REGISTADO'
+          }
+          "kind=$kind" >> $env:GITHUB_OUTPUT
+
       - name: Compilar o Add-On
         run: |
           cmake -S "$env:ADDON_DIR" -B _build -G "Visual Studio 17 2022" -A x64 -T v143 `
@@ -82,8 +103,8 @@ jobs:
           $hash = (Get-FileHash _out/GraphicSync.apx -Algorithm SHA256).Hash.ToLower()
           "$hash  GraphicSync.apx" | Tee-Object _out/GraphicSync.apx.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: GraphicSync-Archicad30-DEMO-apx
+          name: GraphicSync-Archicad30-${{ steps.ids.outputs.kind }}-apx
           path: _out/
           if-no-files-found: error
