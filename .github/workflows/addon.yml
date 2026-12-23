@@ -1,0 +1,93 @@
+name: Add-On Archicad 30
+
+on:
+  push:
+    paths:
+      - 'Archicad_Affinity_GraphicSync/addon/**'
+      - '.github/workflows/addon.yml'
+  pull_request:
+    paths:
+      - 'Archicad_Affinity_GraphicSync/addon/**'
+      - '.github/workflows/addon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ADDON_DIR: Archicad_Affinity_GraphicSync/addon
+  # DevKit oficial. É descarregado em cada execução: a licença não permite redistribuí-lo,
+  # por isso não vai para o repositório, para a cache nem para os artefactos.
+  DEVKIT_URL: https://github.com/GRAPHISOFT/archicad-api-devkit/releases/download/30.3000/API.Development.Kit.WIN.30.3000.zip
+  DEVKIT_SHA256: 4bff20da39614970426e5a88fb49bb74c742abd56592c94ca76406ed1d831b73
+  # Ferramentas CMake oficiais, fixas num commit (não têm licença própria, por isso não são copiadas).
+  TOOLS_COMMIT: d089b5732fd464bfa14ed11d6046b4c0ef6252df
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/checkout@v5
+        with:
+          repository: GRAPHISOFT/archicad-addon-cmake-tools
+          ref: ${{ env.TOOLS_COMMIT }}
+          path: _tools
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Testes do núcleo (sem Archicad)
+        run: |
+          cmake -S "$env:ADDON_DIR/tests" -B _build-tests -G "Visual Studio 17 2022" -A x64 -T v143
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build _build-tests --config Release
+          if ($LASTEXITCODE) { exit 1 }
+          ctest --test-dir _build-tests -C Release --output-on-failure -V
+          exit $LASTEXITCODE
+
+      - name: Descarregar o DevKit oficial
+        run: |
+          curl.exe -sSfL --retry 3 -o "$env:RUNNER_TEMP/devkit.zip" "$env:DEVKIT_URL"
+          if ($LASTEXITCODE) { exit 1 }
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/devkit.zip" -Algorithm SHA256).Hash
+          if ($hash -ne $env:DEVKIT_SHA256) { Write-Error "SHA-256 inesperado: $hash"; exit 1 }
+          Expand-Archive "$env:RUNNER_TEMP/devkit.zip" "$env:RUNNER_TEMP/devkit"
+
+      - name: Compilar o Add-On
+        run: |
+          cmake -S "$env:ADDON_DIR" -B _build -G "Visual Studio 17 2022" -A x64 -T v143 `
+            "-DGS_ADDON_TOOLS_DIR=$env:GITHUB_WORKSPACE/_tools" `
+            "-DAC_API_DEVKIT_DIR=$env:RUNNER_TEMP/devkit/Support"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build _build --config RelWithDebInfo
+          exit $LASTEXITCODE
+
+      - name: Verificar o .apx
+        run: |
+          $apx = @(Get-ChildItem _build -Recurse -Filter GraphicSync.apx)
+          if ($apx.Count -ne 1) { Write-Error "Esperava 1 .apx e encontrei $($apx.Count)"; exit 1 }
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          $dumpbin = (Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Select-Object -First 1).FullName
+          $exports = & $dumpbin /exports $apx[0].FullName | Out-String
+          foreach ($name in 'GetExportedFuncAddrs', 'SetImportedFuncAddrs') {
+            if ($exports -notmatch $name) { Write-Error "Falta a exportação $name"; exit 1 }
+          }
+          & $dumpbin /dependents $apx[0].FullName
+          New-Item -ItemType Directory _out | Out-Null
+          Copy-Item $apx[0].FullName _out/
+          Copy-Item "$env:ADDON_DIR/README.md" _out/LEIA-ME.md
+          $hash = (Get-FileHash _out/GraphicSync.apx -Algorithm SHA256).Hash.ToLower()
+          "$hash  GraphicSync.apx" | Tee-Object _out/GraphicSync.apx.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GraphicSync-Archicad30-DEMO-apx
+          path: _out/
+          if-no-files-found: error

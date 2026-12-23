@@ -1,0 +1,13 @@
+{
+    "addOnName": "GraphicSync",
+    "defaultLanguage": "INT",
+    "languages": [
+        "INT"
+    ],
+    "version": "0.1.0",
+    "copyright": {
+        "name": "ArchAffinGraphSync",
+        "year": "2026"
+    },
+    "description": "Graphic Sync: publica Layouts em PDF para o motor externo"
+}

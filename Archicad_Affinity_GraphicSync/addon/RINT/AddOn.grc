@@ -1,0 +1,10 @@
+﻿#include "ResourceIds.hpp"
+
+'STR#' ID_ADDON_INFO "Nome e descricao do Add-On" {
+/* [  1] */		"Graphic Sync"
+/* [  2] */		"Publica Layouts em PDF e prepara o job para o motor Graphic Sync."
+}
+
+'STR#' ID_ADDON_MENU "Menu" {
+/* [  1] */		"Graphic Sync: publicar Layouts ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET ^10001"
+}

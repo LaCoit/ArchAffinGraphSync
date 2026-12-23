@@ -1,0 +1,10 @@
+/* PLACEHOLDER: 1/1 sao os IDs de demonstracao da Graphisoft. Com eles, so a versao DEMO do Archicad carrega o Add-On.
+   Para o Archicad normal, registar o programador e trocar pelos dois IDs gerados (ver README.md). */
+'MDID' 32500 "Add-On Identifier" {
+	1 /* developer ID */
+	1 /* local ID */
+}
+
+'GICN' 10001 "AddOnIcon" {
+	"AddOnIcon"
+}
