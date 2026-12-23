@@ -1,0 +1,53 @@
+// Pastas e ficheiros do job. C++17 puro: não depende da API do Archicad.
+// As funções lançam std::runtime_error (mensagem em UTF-8) ou std::filesystem::filesystem_error.
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+namespace GraphicSync {
+
+std::filesystem::path	PathFromUtf8 (const std::string& utf8);
+std::string				PathToUtf8 (const std::filesystem::path& path);		// com '/'
+
+// <pasta do .pln>/GraphicSync. Recusa caminhos não absolutos e ficheiros que não sejam .pln.
+std::filesystem::path	ProjectDirectoryFor (const std::filesystem::path& plnFile);
+
+
+// --- Identidade do projeto -------------------------------------------------------------------------------------------
+// A API não documenta um GUID do projeto que se possa assumir estável, e o PLN não pode ser alterado. Por isso o
+// ID é gerado uma vez e guardado em GraphicSync/addon-project-id.txt, junto com o nome do .pln que o criou.
+
+enum class ProjectIdStatus {
+	Missing,			// ainda não existe
+	SamePln,			// criado por este .pln
+	OtherPln,			// criado por outro .pln da mesma pasta: perguntar ao utilizador
+	Invalid				// ficheiro estragado: não gerar outro ID em silêncio
+};
+
+struct ProjectId {
+	ProjectIdStatus	status = ProjectIdStatus::Missing;
+	std::string		id;
+	std::string		plnName;
+};
+
+ProjectId	ReadProjectId (const std::filesystem::path& projectDirectory, const std::string& currentPlnName);
+void		WriteProjectId (const std::filesystem::path& projectDirectory, const std::string& id, const std::string& plnName);
+
+
+// --- Staging ---------------------------------------------------------------------------------------------------------
+
+// Cria <projectDirectory>/.staging/<jobId> e devolve-a. Recusa links simbólicos e jobs que já existam.
+std::filesystem::path	CreateJobDirectory (const std::filesystem::path& projectDirectory, const std::string& jobId);
+
+// Apaga a pasta de um job falhado (só essa pasta). Nunca lança.
+void					RemoveJobDirectory (const std::filesystem::path& projectDirectory, const std::string& jobId) noexcept;
+
+// Exige exatamente um PDF completo em itemDirectory (com subpastas), move-o para <jobDirectory>/<layoutGuid>.pdf,
+// apaga itemDirectory e devolve o nome do ficheiro, relativo a jobDirectory.
+std::string				AdoptSinglePdf (const std::filesystem::path& jobDirectory, const std::filesystem::path& itemDirectory, const std::string& layoutGuid);
+
+// Escreve num ficheiro temporário ao lado e só depois muda o nome.
+void					WriteFileAtomically (const std::filesystem::path& file, const std::string& content);
+
+}
