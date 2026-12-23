@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.4",
+  "schema_version": "0.5",
   "project_id": "PROJECT-DEMO",
   "archicad_version": "30",
   "affinity_version": null,
@@ -55,7 +55,9 @@
       "created_from_instance_id": null,
       "last_applied_source_hash": null,
       "placement_transform": null,
-      "deleted_object_ids": []
+      "deleted_object_ids": [],
+      "last_sync_id": null,
+      "applied_objects": []
     },
     {
       "destination_instance_id": "INST-HUM",
@@ -66,7 +68,9 @@
       "created_from_instance_id": "INST-TECH",
       "last_applied_source_hash": null,
       "placement_transform": null,
-      "deleted_object_ids": []
+      "deleted_object_ids": [],
+      "last_sync_id": null,
+      "applied_objects": []
     }
   ],
   "overrides": [

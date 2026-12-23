@@ -12,7 +12,7 @@ import re
 import pypdfium2 as pdfium
 import pypdfium2.raw as c
 
-from . import GraphicSyncError
+from . import GraphicSyncError, clipping
 
 SCENE_VERSION = "1"
 MM = 25.4 / 72
@@ -162,9 +162,29 @@ class PageReader:
         if effects:
             item["unsupported"] = sorted({*item.get("unsupported", []), "blend_or_mask"})
         clips = [clip for clip in clips if not self.clip_is_noop(clip, item)]
-        if clips:
-            item["clip"] = clips
+        if clips and not self.resolve_clips(item, clips):
+            return
         self.objects.append(item)
+
+    @staticmethod
+    def resolve_clips(item, clips):
+        """Aplica o recorte à geometria ou guarda-o. False se nada ficar visível."""
+        commands = None
+        if item["type"] == "path" and "unsupported" not in item:
+            stroke = item["stroke"]
+            commands = clipping.resolve(
+                item["commands"], clips, item["fill"] is not None, stroke is not None,
+                bool(stroke and stroke["dash_mm"]))
+        if commands is None:
+            item["clip"] = clips
+            item["unsupported"] = sorted({*item.get("unsupported", []), "clip"})
+            return True
+        item["commands"] = [[cmd[0], *(num(v) for v in cmd[1:])] for cmd in commands]
+        if commands:
+            half = item["stroke"]["width_mm"] / 2 if item["stroke"] else 0
+            x0, y0, x1, y1 = bounds_of(item["commands"])
+            item["bounds"] = [num(x0 - half), num(y0 - half), num(x1 + half), num(y1 + half)]
+        return bool(commands)
 
     @staticmethod
     def object_matrix(obj):
@@ -279,7 +299,10 @@ class PageReader:
         buffer = (ctypes.c_ushort * max(1, size // 2))()
         c.FPDFTextObj_GetText(obj, self.textpage.raw, buffer, size)
         text = bytes(buffer).decode("utf-16-le", "replace").rstrip("\0")
-        if not text.strip():
+        # O PDFium acrescenta um espaço quando há outro texto na mesma linha; sem isto,
+        # uma etiqueta nova faria a vizinha parecer alterada.
+        text = text.rstrip()
+        if not text:
             return None
         points = ctypes.c_float()
         c.FPDFTextObj_GetFontSize(obj, points)

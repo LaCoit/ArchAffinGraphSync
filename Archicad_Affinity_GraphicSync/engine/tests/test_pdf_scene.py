@@ -1,7 +1,7 @@
 import unittest
 
 from graphicsync import GraphicSyncError
-from graphicsync.pdf_scene import read_scene, scene_hash
+from graphicsync.pdf_scene import object_hash, read_scene, scene_hash
 from graphicsync.visual import difference
 from tests.samples import DOOR, HATCH, WALL, graphics, label, plan, sheet
 
@@ -74,14 +74,32 @@ class SceneTest(unittest.TestCase):
     def test_clip_only_kept_when_it_cuts(self):
         inside = read_scene(sheet(f"q 0 0 800 500 re W n {HATCH} Q"))
         self.assertNotIn("clip", inside["objects"][0])
-        cut = read_scene(sheet(f"q 150 120 50 50 re W n {HATCH} Q"))
-        self.assertEqual(len(cut["objects"][0]["clip"]), 1)
+        cut = read_scene(sheet(f"q 150 120 50 50 re W n {HATCH} Q"))["objects"][0]
+        self.assertNotIn("clip", cut)
+        self.assertAlmostEqual(cut["bounds"][2] - cut["bounds"][0], 50 * 25.4 / 72, places=2)
+        outside = read_scene(sheet(f"q 700 500 50 50 re W n {HATCH} Q"))
+        self.assertEqual(outside["objects"], [])
+        text = read_scene(sheet(f"q 150 120 20 60 re W n {label('Cortado')} Q"))["objects"][0]
+        self.assertEqual((len(text["clip"]), text["unsupported"]), (1, ["clip"]))
+
+    def test_hatch_lines_are_cut_by_concave_outline(self):
+        outline = "100 100 m 400 100 l 400 200 l 250 200 l 250 400 l 100 400 l h W n"
+        hatch = " ".join(f"{x} 0 m {x + 400} 500 l S" for x in range(-300, 500, 12))
+        data = sheet(f"q {outline} 0 G 1 w {hatch} Q")
+        scene = read_scene(data)
+        self.assertTrue(all("clip" not in o for o in scene["objects"]))
+        self.assertLess(difference(data, scene), 0.003)
 
     def test_rejects_bad_files(self):
         for data in (b"", b"nada", b"%PDF-1.7\nlixo"):
             with self.subTest(data), self.assertRaises(GraphicSyncError) as caught:
                 read_scene(data)
             self.assertEqual(caught.exception.code, "pdf_invalid")
+
+    def test_neighbour_on_the_same_line_does_not_change_a_text(self):
+        alone = read_scene(sheet(label("A", 100, 100)))["objects"][0]
+        together = read_scene(sheet(label("A", 100, 100) + "\n" + label("B", 300, 100)))["objects"][0]
+        self.assertEqual(object_hash(alone), object_hash(together))
 
     def test_redrawn_scene_looks_like_the_pdf(self):
         cases = {

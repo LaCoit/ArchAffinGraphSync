@@ -1,0 +1,443 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Archicad Affinity Graphic Sync Manifest v0.5",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_id",
+    "archicad_version",
+    "destination_documents",
+    "layouts",
+    "objects",
+    "instances",
+    "overrides"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.5"
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "archicad_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "affinity_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_sync_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "destination_documents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/destinationDocument"
+      }
+    },
+    "layouts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layout"
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sourceObject"
+      }
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/instance"
+      }
+    },
+    "overrides": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/override"
+      }
+    }
+  },
+  "$defs": {
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_layout_guid",
+        "source_layout_name",
+        "source_hash",
+        "representation",
+        "status",
+        "page_width_mm",
+        "page_height_mm"
+      ],
+      "properties": {
+        "source_layout_guid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_layout_id": {
+          "type": "string"
+        },
+        "source_layout_name": {
+          "type": "string"
+        },
+        "publisher_item_guid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$",
+          "description": "SHA-256 do conteúdo normalizado (ver docs/10, secção 9). Não é o hash dos bytes do PDF."
+        },
+        "output_file_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-fA-F0-9]{64}$",
+          "description": "SHA-256 dos bytes do PDF; serve só para integridade."
+        },
+        "metadata_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "representation": {
+          "enum": [
+            "editable_vector",
+            "linked_pdf",
+            "hybrid"
+          ]
+        },
+        "status": {
+          "enum": [
+            "new",
+            "changed",
+            "unchanged",
+            "removed",
+            "orphaned",
+            "unsupported"
+          ]
+        },
+        "output_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(?:.*[/\\\\])?\\.\\.(?:[/\\\\]|$)).+$",
+          "description": "Caminho relativo à pasta do projeto; sem raiz, unidade ou \"..\"."
+        },
+        "page_width_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "page_height_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "orientation": {
+          "enum": [
+            "portrait",
+            "landscape",
+            "unknown"
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sourceObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_layout_guid",
+        "source_object_id",
+        "source_hash",
+        "status",
+        "object_type"
+      ],
+      "properties": {
+        "source_layout_guid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_object_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_parent_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "new",
+            "unchanged",
+            "changed",
+            "removed",
+            "unresolved"
+          ]
+        },
+        "object_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "identity_method": {
+          "enum": [
+            "native_metadata",
+            "pdf_object_signature",
+            "manual_mapping",
+            "unknown"
+          ]
+        },
+        "source_properties": {
+          "type": "object"
+        }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination_instance_id",
+        "source_layout_guid",
+        "destination_document_id",
+        "instance_state"
+      ],
+      "properties": {
+        "destination_instance_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_layout_guid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destination_document_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instance_name": {
+          "type": "string"
+        },
+        "instance_state": {
+          "enum": [
+            "linked",
+            "detached",
+            "orphaned",
+            "needs_relink",
+            "conflict"
+          ]
+        },
+        "created_from_instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_applied_source_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "placement_transform": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "matrix"
+          ],
+          "properties": {
+            "matrix": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 6,
+              "maxItems": 6
+            }
+          },
+          "description": "Matriz afim [a,b,c,d,tx,ty]; translação em mm."
+        },
+        "deleted_object_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "description": "Tombstones: única representação de eliminações locais."
+        },
+        "last_sync_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Última sincronização confirmada. Se o documento trouxer outra, foi anulada, não guardada ou é uma cópia antiga."
+        },
+        "applied_objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/appliedObject"
+          },
+          "description": "O que esta instância tem aplicado, pela ordem de pintura da origem."
+        }
+      }
+    },
+    "override": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination_instance_id",
+        "source_layout_guid",
+        "source_object_id",
+        "property",
+        "override_type",
+        "local_value",
+        "base_source_hash",
+        "override_status"
+      ],
+      "properties": {
+        "destination_instance_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_layout_guid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_object_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "property": {
+          "type": "string",
+          "minLength": 1
+        },
+        "override_type": {
+          "enum": [
+            "visibility",
+            "text",
+            "fill",
+            "stroke",
+            "transform",
+            "geometry",
+            "z_order",
+            "mask",
+            "other"
+          ]
+        },
+        "local_value": {},
+        "base_source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "override_status": {
+          "enum": [
+            "active",
+            "conflict",
+            "orphaned",
+            "reset"
+          ]
+        },
+        "source_value_at_override": {
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "destinationDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination_document_id",
+        "document_path"
+      ],
+      "properties": {
+        "destination_document_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "affinity_persistent_uuid": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Document.persistentUuid do SDK; comportamento em Guardar Como por testar."
+        },
+        "document_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(?:.*[/\\\\])?\\.\\.(?:[/\\\\]|$)).+$",
+          "description": "Caminho relativo à pasta do projeto; sem raiz, unidade ou \"..\"."
+        }
+      }
+    },
+    "appliedObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_object_id",
+        "source_hash"
+      ],
+      "properties": {
+        "source_object_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    }
+  }
+}

@@ -1,9 +1,11 @@
-"""Executar: python3 -m unittest discover -s tools"""
 import copy
 import json
 import unittest
+from pathlib import Path
 
-from validate_manifest import SPECS, validate
+from graphicsync.validation import SCHEMA_PATH, validate
+
+SPECS = Path(__file__).resolve().parents[2] / "specs"
 
 EXAMPLE = json.loads((SPECS / "manifest.example.json").read_text(encoding="utf-8"))
 
@@ -17,6 +19,10 @@ class ManifestTest(unittest.TestCase):
 
     def test_example_is_valid(self):
         self.assertEqual(validate(EXAMPLE), [])
+
+    def test_packaged_schema_matches_specs(self):
+        self.assertEqual(SCHEMA_PATH.read_text(encoding="utf-8"),
+                         (SPECS / "manifest.schema.json").read_text(encoding="utf-8"))
 
     def test_unsafe_paths(self):
         for bad in ("../x.pdf", "a/../../x.pdf", "a\\..\\x.pdf", "/x.pdf", "\\\\srv\\x", "C:/x.pdf", "a/.."):
@@ -32,7 +38,7 @@ class ManifestTest(unittest.TestCase):
 
     def test_schema_rules(self):
         self.check("campo desconhecido", lambda m: m["instances"][0].update(detached=True))
-        self.check("esperado '0.4'", lambda m: m.update(schema_version="0.3"))
+        self.check("esperado '0.5'", lambda m: m.update(schema_version="0.3"))
         self.check("formato inválido", lambda m: m["instances"][0].update(last_applied_source_hash=""))
         self.check("falta 'page_width_mm'", lambda m: m["layouts"][0].pop("page_width_mm"))
         self.check("data/hora", lambda m: m.update(last_sync_utc="ontem"))

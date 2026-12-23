@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Archicad Affinity Graphic Sync Manifest v0.4",
+  "title": "Archicad Affinity Graphic Sync Manifest v0.5",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "0.4"
+      "const": "0.5"
     },
     "project_id": {
       "type": "string",
@@ -304,6 +304,21 @@
           },
           "uniqueItems": true,
           "description": "Tombstones: única representação de eliminações locais."
+        },
+        "last_sync_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "Última sincronização confirmada. Se o documento trouxer outra, foi anulada, não guardada ou é uma cópia antiga."
+        },
+        "applied_objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/appliedObject"
+          },
+          "description": "O que esta instância tem aplicado, pela ordem de pintura da origem."
         }
       }
     },
@@ -403,6 +418,24 @@
           "minLength": 1,
           "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(?:.*[/\\\\])?\\.\\.(?:[/\\\\]|$)).+$",
           "description": "Caminho relativo à pasta do projeto; sem raiz, unidade ou \"..\"."
+        }
+      }
+    },
+    "appliedObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_object_id",
+        "source_hash"
+      ],
+      "properties": {
+        "source_object_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
         }
       }
     }
