@@ -1,0 +1,336 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Archicad Affinity Graphic Sync Manifest v0.3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_id",
+    "archicad_version",
+    "layouts",
+    "objects",
+    "instances",
+    "overrides"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.3"
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "archicad_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "affinity_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_sync_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "layouts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layout"
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sourceObject"
+      }
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/instance"
+      }
+    },
+    "overrides": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/override"
+      }
+    }
+  },
+  "$defs": {
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_layout_guid",
+        "source_hash",
+        "representation",
+        "status"
+      ],
+      "properties": {
+        "source_layout_guid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_layout_id": {
+          "type": "string"
+        },
+        "source_layout_name": {
+          "type": "string"
+        },
+        "publisher_item_guid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "metadata_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "representation": {
+          "enum": [
+            "editable_vector",
+            "linked_pdf",
+            "hybrid"
+          ]
+        },
+        "status": {
+          "enum": [
+            "new",
+            "changed",
+            "unchanged",
+            "removed",
+            "orphaned",
+            "unsupported"
+          ]
+        },
+        "output_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page_width_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "page_height_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "orientation": {
+          "enum": [
+            "portrait",
+            "landscape",
+            "unknown"
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sourceObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_layout_guid",
+        "source_object_id",
+        "source_hash",
+        "status",
+        "object_type"
+      ],
+      "properties": {
+        "source_layout_guid": {
+          "type": "string"
+        },
+        "source_object_id": {
+          "type": "string"
+        },
+        "source_parent_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "source_revision": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "new",
+            "unchanged",
+            "changed",
+            "removed",
+            "unresolved"
+          ]
+        },
+        "object_type": {
+          "type": "string"
+        },
+        "identity_method": {
+          "enum": [
+            "native_metadata",
+            "pdf_object_signature",
+            "manual_mapping",
+            "unknown"
+          ]
+        },
+        "source_properties": {
+          "type": "object"
+        }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination_instance_id",
+        "source_layout_guid",
+        "destination_document_id",
+        "instance_state"
+      ],
+      "properties": {
+        "destination_instance_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_layout_guid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "destination_document_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "instance_name": {
+          "type": "string"
+        },
+        "instance_state": {
+          "enum": [
+            "linked",
+            "detached",
+            "orphaned",
+            "needs_relink",
+            "conflict"
+          ]
+        },
+        "detached": {
+          "type": "boolean",
+          "default": false
+        },
+        "created_from_instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_applied_source_hash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^([a-fA-F0-9]{64})?$"
+        },
+        "placement_transform": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "deleted_object_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "override": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination_instance_id",
+        "source_layout_guid",
+        "source_object_id",
+        "property",
+        "override_type",
+        "base_source_hash",
+        "override_status"
+      ],
+      "properties": {
+        "destination_instance_id": {
+          "type": "string"
+        },
+        "source_layout_guid": {
+          "type": "string"
+        },
+        "source_object_id": {
+          "type": "string"
+        },
+        "property": {
+          "type": "string"
+        },
+        "override_type": {
+          "enum": [
+            "visibility",
+            "deletion",
+            "text",
+            "fill",
+            "stroke",
+            "transform",
+            "geometry",
+            "z_order",
+            "mask",
+            "other"
+          ]
+        },
+        "local_value": {},
+        "base_source_hash": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "override_status": {
+          "enum": [
+            "active",
+            "conflict",
+            "orphaned",
+            "reset"
+          ]
+        },
+        "source_value_at_override": {
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

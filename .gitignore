@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+.staging/
+*.egg-info/
+.claude/

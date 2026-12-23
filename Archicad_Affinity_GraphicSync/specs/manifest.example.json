@@ -1,0 +1,81 @@
+{
+  "schema_version": "0.3",
+  "project_id": "PROJECT-DEMO",
+  "archicad_version": "30",
+  "affinity_version": null,
+  "last_sync_utc": null,
+  "layouts": [
+    {
+      "source_layout_guid": "LAYOUT-A",
+      "source_layout_id": "A-101",
+      "source_layout_name": "Planta Técnica",
+      "publisher_item_guid": "PUB-ITEM-A",
+      "source_revision": "rev-001",
+      "source_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "metadata_hash": null,
+      "representation": "editable_vector",
+      "status": "new",
+      "output_path": "exports/LAYOUT-A.pdf",
+      "page_width_mm": 841,
+      "page_height_mm": 594,
+      "orientation": "landscape",
+      "warnings": []
+    }
+  ],
+  "objects": [
+    {
+      "source_layout_guid": "LAYOUT-A",
+      "source_object_id": "OBJ-001",
+      "source_parent_id": null,
+      "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "source_revision": "rev-001",
+      "status": "new",
+      "object_type": "text",
+      "identity_method": "pdf_object_signature",
+      "source_properties": {
+        "text": "Cozinha"
+      }
+    }
+  ],
+  "instances": [
+    {
+      "destination_instance_id": "INST-TECH",
+      "source_layout_guid": "LAYOUT-A",
+      "destination_document_id": "AFFINITY-DOC-1",
+      "instance_name": "Planta técnica",
+      "instance_state": "linked",
+      "detached": false,
+      "created_from_instance_id": null,
+      "last_applied_source_hash": null,
+      "placement_transform": null,
+      "deleted_object_ids": []
+    },
+    {
+      "destination_instance_id": "INST-HUM",
+      "source_layout_guid": "LAYOUT-A",
+      "destination_document_id": "AFFINITY-DOC-1",
+      "instance_name": "Planta humanizada",
+      "instance_state": "linked",
+      "detached": false,
+      "created_from_instance_id": "INST-TECH",
+      "last_applied_source_hash": null,
+      "placement_transform": null,
+      "deleted_object_ids": []
+    }
+  ],
+  "overrides": [
+    {
+      "destination_instance_id": "INST-HUM",
+      "source_layout_guid": "LAYOUT-A",
+      "source_object_id": "OBJ-001",
+      "property": "text.content",
+      "override_type": "text",
+      "local_value": "Cozinha / Kitchen",
+      "base_source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "override_status": "active",
+      "source_value_at_override": {
+        "text": "Cozinha"
+      }
+    }
+  ]
+}
