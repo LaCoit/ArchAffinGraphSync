@@ -103,11 +103,22 @@ def match_objects(old, new):
             for pair in zip(old_ids, indexes):
                 accept(*pair)
 
+    # Cópias iguais entre si, no mesmo sítio, que mudaram todas da mesma forma (o Archicad desenha
+    # algumas etiquetas duas vezes): também valem pela ordem.
+    for old_ids, indexes in groups(place_key):
+        if (len(old_ids) == len(indexes) > 1 and len({object_hash(old[i]) for i in old_ids}) == 1
+                and len({object_hash(new[i]) for i in indexes}) == 1):
+            for pair in zip(old_ids, indexes):
+                accept(*pair)
+
     # Indícios locais: mesmo sítio ou sobreposição. Indícios de forma: igual noutro sítio.
     near_old, near_new = defaultdict(set), defaultdict(set)
     shape_old, shape_new = defaultdict(set), defaultdict(set)
     local = [(o, n) for olds, news in groups(place_key) for o in olds for n in news]
-    for old_id, index in [*local, *overlapping(free_old, free_new)]:
+    # Um texto que começa no mesmo ponto é o mesmo; os que só se sobrepõem a ele são outras palavras.
+    begun = ({o for o, _ in local if old[o]["type"] == "text"}, {n for _, n in local if new[n]["type"] == "text"})
+    crossed = [(o, n) for o, n in overlapping(free_old, free_new) if o not in begun[0] and n not in begun[1]]
+    for old_id, index in [*local, *crossed]:
         near_old[old_id].add(index)
         near_new[index].add(old_id)
 

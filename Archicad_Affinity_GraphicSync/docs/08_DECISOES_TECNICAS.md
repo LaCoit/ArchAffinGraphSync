@@ -62,3 +62,6 @@
 
 ## ADR-021 — Ver antes de aplicar, e respostas para agentes
 **Estado:** aceite. Ideias aproveitadas do projeto CLI-Anything, sem código dele nem dependência: pré-visualização feita a partir do PDF verdadeiro, respostas em JSON e um `SKILL.md` que ensina um agente a usar os comandos. Um agente pode ler o estado e registar decisões, mas não aplica nada no Affinity: a sincronização continua manual.
+
+## ADR-022 — Juntar as palavras e as linhas de cada texto
+**Estado:** aceite. O Archicad escreve cada palavra em separado no PDF. O motor junta duas palavras quando, pela largura real das letras, estão a zero, um ou dois espaços exatos, e duas linhas quando têm o mesmo alinhamento e uma distância constante de 0,9 a 1,6 alturas de letra; sempre com o mesmo estilo e seguidas na ordem de pintura. Num Layout A2 real: 898 textos → 170, com a mesma imagem no Affinity. Custos: uma linha que muda atualiza o texto inteiro, e uma edição local do texto entra em conflito pelo conjunto. Nos projetos anteriores, a primeira palavra fica com o texto completo e as outras saem; as que tiverem edições locais ficam em conflito.

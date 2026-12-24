@@ -59,6 +59,8 @@ TESTED em Linux/Wine, 23 e 24-12-2026; por repetir em Windows. Os comandos são 
 
 Particularidades que já causaram erros:
 - `createSetText` numa seleção só com o nó **acrescenta** texto. Para substituir, a seleção tem de incluir o intervalo todo.
+- `createSetText` dá ao texto novo a última formatação aplicada no Affinity, mesmo a de outro texto: guardar a do próprio e repô-la.
+- Um texto artístico aceita várias linhas com `ParagraphLeadingType.ExactlyAbsolute`; a primeira linha de base não se move com a entrelinha.
 - O padrão de tracejado mede-se em larguras de linha; a altura do texto, em píxeis do documento.
 - Um script da Biblioteca corre de cima a baixo; `module.exports.main` não é chamado.
 - Perguntar por um ficheiro fora das pastas autorizadas dá erro, não "não existe".

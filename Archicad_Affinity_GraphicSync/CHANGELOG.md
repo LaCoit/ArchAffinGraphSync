@@ -70,3 +70,9 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 
 ## 0.7.2 — 24-12-2026
 - `affinity/GraphicSync.afscript`: o script instala-se importando um ficheiro, já com a permissão necessária. Testado no Affinity 3.3.4 em Wine, da importação à colocação de um Layout.
+
+## 0.8.0 — 24-12-2026
+- As palavras de uma linha e as linhas de um parágrafo ou etiqueta passam a ser um só texto no Affinity (ADR-022). Um projeto já existente converte-se quando o Layout for publicado de novo.
+- Corrigido: um texto atualizado podia herdar a cor e o tamanho do último texto formatado pelo utilizador.
+- Corrigido: uma etiqueta que o Archicad desenha duas vezes no mesmo sítio ficava por resolver quando mudava.
+- Reinstalar o `GraphicSync.afscript`: o script mudou.

@@ -22,6 +22,7 @@ from graphicsync import plan as planning  # noqa: E402
 from graphicsync.exchange import import_pdf  # noqa: E402
 from graphicsync.store import Project  # noqa: E402
 from tests import samples  # noqa: E402
+from tests.test_texts import words  # noqa: E402
 
 ADAPTER = (HERE.parent / "graphicsync.js").read_text(encoding="utf-8")
 MARK = "@@RESULTADO@@"
@@ -278,6 +279,34 @@ G.main();
 return messages;"""
 
 
+def texts(session):
+    """Palavras e linhas juntas num só texto, e a formatação de cada um quando o conteúdo muda."""
+    s, check = session, session.check
+    s.js(NEW_DOCUMENT)
+    big = words("Aa ", "Bb", size=40, y=450)
+    note = [words("Aa ", "C", size=9, y=300 - 11 * i) for i in range(3)]
+    data = s.publish(big, samples.HATCH, *note)
+    s.sync(place=[s.layout])
+    read = NODE + """const info = id => { const n = find(id), story = n.storyInterface.story, a = story.getGlyphAtts(0);
+        return [n.text, a.height, story.getParagraphAtts(0).absoluteLeading, a.brushFill.fill.colour.rgba8.r]; };"""
+    title, label = s.id_of("Aa Bb"), s.id_of("Aa C\nAa C\nAa C")
+    height, leading = s.js(read + f"return info('{label}');")[1:3]
+    k = 300 / 72
+    check("palavras e linhas num só texto", len(s.state()["instances"][0]["objects"]) == 3
+          and abs(height - 9 * k) < 0.1 and abs(leading - 11 * k) < 0.1, f"altura {height:.2f}, entrelinha {leading:.2f}")
+    check("aspeto igual ao PDF", (d := image_difference(data, s.image())) < 0.002, f"{d:.2%}")
+    s.js(NODE + f"""const red = FillDescriptor.createSolid(Colour.createRGBA8({{r: 255, g: 0, b: 0, alpha: 255}}), BlendMode.Normal);
+        doc.executeCommand(DocumentCommand.createFormatText(Selection.create(doc, find('{title}')), StoryDelta.createBrushFill(red)));""")
+    data = s.publish(big, samples.HATCH, *(words("Aa ", "B", size=9, y=300 - 13 * i) for i in range(4)))
+    plan = s.sync()
+    found = s.js(read + f"return info('{label}');")
+    check("etiqueta atualizada no mesmo texto", [o["op"] for o in plan["instances"][0]["operations"]] == ["update"]
+          and found[0] == "\n".join(["Aa B"] * 4) and abs(found[2] - 13 * k) < 0.1, str(found))
+    check("não herda a formatação de outro texto", abs(found[1] - 9 * k) < 0.1 and found[3] == 0
+          and s.js(read + f"return info('{title}');")[3] == 255)
+    check("nada fica por aplicar", s.plan()["instances"] == [])
+
+
 def exchange(session):
     """O script inteiro, com o motor a correr ao lado. Só as janelas são simuladas."""
     s, check = session, session.check
@@ -413,14 +442,14 @@ def real(session, pdf, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "exchange", "pictures", "stress"))
+    parser.add_argument("--only", choices=("cycle", "texts", "exchange", "pictures", "stress"))
     parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
     parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    tests = [("cycle", run), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
+    tests = [("cycle", run), ("texts", texts), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
     if args.pdf:
         tests = [("real", lambda s: real(s, args.pdf, args.revision))]
     for name, test in tests:

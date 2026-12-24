@@ -34,6 +34,7 @@ def source_properties(item):
             "text.content": item["text"], "fill": item["fill"],
             "font": {k: item[k] for k in ("font", "family", "size_mm")},
             "geometry": {k: item[k] for k in ("x", "y", "angle", "x_scale")},
+            "leading": item.get("leading_mm"),
         }
     return {}
 

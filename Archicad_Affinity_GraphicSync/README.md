@@ -1,6 +1,6 @@
 # Archicad–Affinity Graphic Sync
 
-**Versão:** 0.7.2 — motor, script do Affinity e Add-On escritos  
+**Versão:** 0.8.0 — motor, script do Affinity e Add-On escritos  
 **Data:** 24-12-2026  
 **Alvo inicial:** Windows 11 · Archicad 30 · Affinity (app unificada, com scripting; testado no 3.3.4.5118). O Affinity Designer 2 não é o alvo: a documentação de scripting descreve a app nova.
 

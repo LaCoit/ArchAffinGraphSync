@@ -22,6 +22,7 @@ const { Bitmap } = require('/rasterobject.js');
 const { Selection, TextSelection } = require('/selections.js');
 const { StoryBuilder } = require('/storybuilder.js');
 const { FontWidth, GlyphAttDoubleType, StoryDelta } = require('/storydelta.js');
+const { ParagraphAttDoubleType, ParagraphLeadingType } = require('/storydelta.js');
 const { WindingOrder } = require('affinity:geometry');
 const { Timer } = require('/timers.js');
 
@@ -369,7 +370,14 @@ class Factory {
         atts.height = source.size_mm * this.scale;
         atts.font = this.font(source);
         atts.brushFill = this.fill(source.fill);
-        story.setGlyphAtts(atts).addText(source.text);
+        story.setGlyphAtts(atts);
+        if (source.leading_mm) {
+            const paragraph = story.paragraphAtts;
+            paragraph.leadingType = ParagraphLeadingType.ExactlyAbsolute;
+            paragraph.absoluteLeading = source.leading_mm * this.scale;
+            story.setParagraphAtts(paragraph);
+        }
+        source.text.split('\n').forEach((line, i) => (i ? story.addParagraphBreak() : story).addText(line));
         const definition = ArtTextNodeDefinition.createFromStoryBuilder({ x: 0, y: 0 }, story);
         definition.transform = this.placement(source);
         return definition;
@@ -420,6 +428,15 @@ function updateCommands(factory, node, operation, applied) {
     }
     if (geometry && !isText)
         commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)));
+    if ('text.content' in set) {
+        // O texto novo herda a última formatação aplicada no Affinity, mesmo a de outro texto (TESTED
+        // no 3.3.4): repõe-se a que este tinha.
+        const { story } = node.storyInterface;
+        const own = story.isEmpty ? null : StoryDelta.createFromAtts(story.getGlyphAtts(0), story.getParagraphAtts(0));
+        commands.push(DocumentCommand.createSetText(wholeText(doc, node), set['text.content']));
+        if (own)
+            commands.push(DocumentCommand.createFormatText(selection, own));
+    }
     if ('fill' in set) {
         commands.push(isText
             ? DocumentCommand.createFormatText(selection, StoryDelta.createBrushFill(factory.fill(set.fill)))
@@ -431,8 +448,11 @@ function updateCommands(factory, node, operation, applied) {
         commands.push(DocumentCommand.createSetLineStyleDescriptor(selection, factory.line(set.stroke)));
         commands.push(DocumentCommand.createSetPenFill(selection, set.stroke ? factory.fill(set.stroke) : factory.none));
     }
-    if ('text.content' in set)
-        commands.push(DocumentCommand.createSetText(wholeText(doc, node), set['text.content']));
+    if (set.leading) {
+        for (const delta of [StoryDelta.createLeadingType(ParagraphLeadingType.ExactlyAbsolute),
+            StoryDelta.createParagraphDouble(ParagraphAttDoubleType.AbsoluteLeading, set.leading * factory.scale)])
+            commands.push(DocumentCommand.createFormatText(selection, delta));
+    }
     if (set.font) {
         const font = factory.font(set.font);
         for (const delta of [StoryDelta.createFamilyName(font.familyName), StoryDelta.createWeight(font.weight),

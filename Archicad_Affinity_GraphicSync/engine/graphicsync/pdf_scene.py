@@ -16,8 +16,9 @@ from . import GraphicSyncError, clipping
 from .merging import merge_fragments
 from .patterns import prepare
 from .raster import rasterise
+from .texts import merge_texts, without_measures
 
-SCENE_VERSION = "3"
+SCENE_VERSION = "4"
 MM = 25.4 / 72
 DIGITS = 3
 MAX_FORM_DEPTH = 32
@@ -359,7 +360,20 @@ class PageReader:
         }
         if mode != c.FPDF_TEXTRENDERMODE_FILL:
             item["unsupported"] = ["text_render_mode"]
+        scale_x = math.hypot(matrix[0], matrix[1])
+        item["_advance"] = self.text_width(font, text, points.value) * scale_x
+        item["_space"] = self.text_width(font, " ", points.value) * scale_x
         return item
+
+    @staticmethod
+    def text_width(font, text, points):
+        """Largura do texto segundo a fonte do PDF; 0 se alguma letra não tiver medida."""
+        total, width = 0.0, ctypes.c_float()
+        for letter in text:
+            if not font or not c.FPDFFont_GetGlyphWidth(font, ord(letter), points, width) or width.value <= 0:
+                return 0.0
+            total += width.value
+        return total
 
     @staticmethod
     def font_name(font, getter):
@@ -410,7 +424,8 @@ def read_scene(data, merge=True):
     finally:
         document.close()
     if merge:
-        scene["objects"] = merge_fragments(scene["objects"])
+        scene["objects"] = merge_fragments(merge_texts(scene["objects"]))
+    scene["objects"] = without_measures(scene["objects"])
     for z, item in enumerate(scene["objects"]):
         item["z"] = z
     return scene

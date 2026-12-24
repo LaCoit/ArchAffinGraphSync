@@ -97,7 +97,7 @@ def differences(before, after):
     """Nomes do que mudou entre duas versões do mesmo objeto."""
     if before is None:
         return []
-    names = {"text": "text", "font": "font", "family": "font", "size_mm": "font", "fill": "fill", "stroke": "stroke",
+    names = {"text": "text", "font": "font", "family": "font", "size_mm": "font", "leading_mm": "font", "fill": "fill", "stroke": "stroke",
              "commands": "geometry", "x": "geometry", "y": "geometry", "angle": "geometry", "x_scale": "geometry"}
     return sorted({name for key, name in names.items() if before.get(key) != after.get(key)})
 

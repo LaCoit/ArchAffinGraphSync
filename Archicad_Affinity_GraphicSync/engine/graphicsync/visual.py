@@ -104,7 +104,8 @@ def scene_to_pdf(scene, with_text=True, with_images=False):
             text = item["text"].encode("cp1252", "replace")
             text = text.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)").decode("latin-1")
             out.append(f"BT /F1 {item['size_mm'] * PT:.4f} Tf {cos * k:.5f} {sin * k:.5f} {-sin:.5f} {cos:.5f} "
-                       f"{point(item['x'], item['y'])} Tm ({text}) Tj ET")
+                       f"{point(item['x'], item['y'])} Tm {item.get('leading_mm', 0) * PT:.4f} TL "
+                       + " T* ".join(f"({line}) Tj" for line in text.split("\n")) + " ET")
         out.append("Q")
     resources = b"/ExtGState << %s >>" % b" ".join(
         f"/{n} << /ca {a[0] / 255:.4f} /CA {a[1] / 255:.4f} >>".encode() for a, n in states.items())
