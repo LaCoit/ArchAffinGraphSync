@@ -4,24 +4,24 @@
 #include "PublishCommand.hpp"
 #include "ResourceIds.hpp"
 
+// Um recurso por opção: com várias no mesmo recurso, o Archicad cria um submenu.
+static const struct {
+	short		resourceId;
+	GSFlags		flags;
+	void		(*run) ();
+} MenuItems[] = {
+	{ ID_ADDON_MENU,		MenuFlag_Default,			GraphicSync::RunPublishCommand },
+	{ ID_ADDON_MENU_FOLDER,	MenuFlag_SeparatorBefore,	GraphicSync::OpenProjectFolder },
+	{ ID_ADDON_MENU_REPORT,	MenuFlag_Default,			GraphicSync::OpenLastReport },
+	{ ID_ADDON_MENU_HELP,	MenuFlag_SeparatorBefore,	GraphicSync::ShowHelp }
+};
+
+
 static GSErrCode MenuCommandHandler (const API_MenuParams* menuParams)
 {
-	const auto item = menuParams->menuItemRef.itemIndex;
-	switch (menuParams->menuItemRef.menuResID) {
-		case ID_ADDON_MENU:
-			if (item == 1)
-				GraphicSync::RunPublishCommand ();
-			break;
-		case ID_ADDON_MENU_FILES:
-			if (item == 1)
-				GraphicSync::OpenProjectFolder ();
-			else if (item == 2)
-				GraphicSync::OpenLastReport ();
-			break;
-		case ID_ADDON_MENU_HELP:
-			if (item == 1)
-				GraphicSync::ShowHelp ();
-			break;
+	for (const auto& item : MenuItems) {
+		if (menuParams->menuItemRef.menuResID == item.resourceId)
+			item.run ();
 	}
 	return NoError;
 }
@@ -38,22 +38,22 @@ API_AddonType CheckEnvironment (API_EnvirParams* envir)
 GSErrCode RegisterInterface (void)
 {
 	// MenuCode_UserDef: menu próprio na barra; o título é o primeiro texto de cada recurso.
-	GSErrCode err = ACAPI_MenuItem_RegisterMenu (ID_ADDON_MENU, 0, MenuCode_UserDef, MenuFlag_Default);
-	if (err == NoError)
-		err = ACAPI_MenuItem_RegisterMenu (ID_ADDON_MENU_FILES, 0, MenuCode_UserDef, MenuFlag_SeparatorBefore);
-	if (err == NoError)
-		err = ACAPI_MenuItem_RegisterMenu (ID_ADDON_MENU_HELP, 0, MenuCode_UserDef, MenuFlag_SeparatorBefore);
+	GSErrCode err = NoError;
+	for (const auto& item : MenuItems) {
+		if (err == NoError)
+			err = ACAPI_MenuItem_RegisterMenu (item.resourceId, 0, MenuCode_UserDef, item.flags);
+	}
 	return err;
 }
 
 
 GSErrCode Initialize (void)
 {
-	GSErrCode err = ACAPI_MenuItem_InstallMenuHandler (ID_ADDON_MENU, MenuCommandHandler);
-	if (err == NoError)
-		err = ACAPI_MenuItem_InstallMenuHandler (ID_ADDON_MENU_FILES, MenuCommandHandler);
-	if (err == NoError)
-		err = ACAPI_MenuItem_InstallMenuHandler (ID_ADDON_MENU_HELP, MenuCommandHandler);
+	GSErrCode err = NoError;
+	for (const auto& item : MenuItems) {
+		if (err == NoError)
+			err = ACAPI_MenuItem_InstallMenuHandler (item.resourceId, MenuCommandHandler);
+	}
 	return err;
 }
 
