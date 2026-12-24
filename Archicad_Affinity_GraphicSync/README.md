@@ -1,6 +1,6 @@
 # Archicad–Affinity Graphic Sync
 
-**Versão:** 0.5 — motor, script do Affinity e Add-On escritos  
+**Versão:** 0.7.1 — motor, script do Affinity e Add-On escritos  
 **Data:** 24-12-2026  
 **Alvo inicial:** Windows 11 · Archicad 30 · Affinity (app unificada, com scripting; testado no 3.3.4.5118). O Affinity Designer 2 não é o alvo: a documentação de scripting descreve a app nova.
 
@@ -40,8 +40,9 @@ Fotografias, logótipos e gradientes entram como imagem. Só os modos de fusão 
 
 ## Começar
 
+0. Experimentar em Windows, passo a passo: `docs/11_TESTAR_NO_WINDOWS.md`.
 1. Motor: `engine/README.md`. Script: `affinity/README.md`. Add-On: `addon/README.md`.
-2. Sem o Add-On já se pode usar: publicar cada Layout num PDF de uma página e correr `graphicsync import`.
+2. Sem o Add-On já se pode usar: publicar cada Layout num PDF de uma página e arrastá-lo para `engine/importar.bat`.
 
 ## Ordem de leitura
 

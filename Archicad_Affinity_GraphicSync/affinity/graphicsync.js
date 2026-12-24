@@ -447,7 +447,8 @@ function updateCommands(factory, node, operation, applied) {
     return commands;
 }
 
-function applyInstance(factory, plan, entry, containers) {
+/** `project`: a pasta tal como o Affinity a vê; numa unidade de rede o motor pode vê-la com outro nome. */
+function applyInstance(factory, plan, entry, containers, project) {
     const { doc } = factory;
     let container, nodes = new Map();
     if (entry.action === 'create') {
@@ -516,7 +517,7 @@ function applyInstance(factory, plan, entry, containers) {
     // 5. As marcas da instância são o último passo: sem elas o motor não confirma nada.
     const previous = readTag(container, TAG_INSTANCE) ?? {};
     tags.push(tagCommand(doc, container, TAG_INSTANCE, { ...previous, id: entry.destination_instance_id,
-        layout: entry.source_layout_guid, sync: plan.sync_id, project: plan.project_directory ?? previous.project }));
+        layout: entry.source_layout_guid, sync: plan.sync_id, project }));
     tags.push(tagCommand(doc, container, TAG_PENDING, null));
     executeAll(doc, tags);
 }
@@ -552,7 +553,7 @@ function applyPlan(doc, plan, project = plan.project_directory) {
     try {
         for (const entry of plan.instances) {
             factory.images = join(project, entry.images.replace(/\//g, '\\'));
-            applyInstance(factory, plan, entry, containers);
+            applyInstance(factory, plan, entry, containers, project);
         }
     } catch (error) {
         doc.history.position = position;
@@ -622,7 +623,7 @@ function ask(project, request) {
         if (answer?.request_id === id)
             return answer;
     }
-    throw new Error('o motor não respondeu. Abra o Graphic Sync (graphicsync run) e tente de novo');
+    throw new Error('o motor não respondeu. Confirme que a janela do Graphic Sync (iniciar.bat) está aberta com a pasta deste projeto e tente de novo');
 }
 
 function askOk(project, request) {
@@ -754,6 +755,8 @@ function main() {
             throw new Error('abra primeiro um documento');
         if (!doc.path)
             throw new Error('guarde primeiro o documento');
+        if (/[\\/]affinity[\\/]preview[\\/]/i.test(doc.path))
+            throw new Error('esta é a imagem das alterações; volte ao separador do seu documento e tente de novo');
         const project = findProject(findContainers(doc));
         if (!project)
             return;

@@ -54,3 +54,16 @@
 - Todos os comandos, menos o `run`, aceitam `--json`; `compare` passa a responder em texto por omissão (ADR-021).
 - Skill `graphicsync` para o Claude Code.
 - `iniciar.bat` volta a preparar o ambiente quando falta uma dependência.
+
+## 0.7.1 — 24-12-2026
+Revisão do código. Corrigido:
+- Um Layout que falhasse a meio podia ficar registado como aceite, sem PDF nem imagens, e nunca mais ser atualizado.
+- Um PDF ou erro inesperado parava o motor; agora só esse Layout é recusado.
+- Um ficheiro ocupado (documento aberto, imagem da pré-visualização) deixava o script à espera até ao limite de tempo.
+- Um objeto alterado no Affinity e apagado no Archicad ficava em conflito para sempre; `resolve --keep source` apaga-o.
+- `changes` anunciava como novos os objetos que só existem no PDF, e contava duas vezes um objeto com dois conflitos.
+- O documento guarda a pasta do projeto tal como o Affinity a vê (unidades de rede, Wine).
+- O script recusa correr sobre a imagem da pré-visualização.
+- `iniciar.bat` aceita caminhos colados com aspas ou com barra no fim.
+
+Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.md`.

@@ -4,6 +4,7 @@ import copy
 import pypdfium2.raw as c
 
 from . import GraphicSyncError
+from .jobs import needs_fallback
 from .matching import match_objects
 from .merging import clusters
 from .pdf_scene import MM, object_hash, open_pdf, read_scene
@@ -43,17 +44,20 @@ def for_instance(project, instance):
     revisions = project.revisions(guid)
     applied = {a["source_object_id"]: a["source_hash"] for a in instance.get("applied_objects", [])}
     gone = set(instance.get("deleted_object_ids", []))
-    waiting = {o["source_object_id"] for o in project.overrides(instance["destination_instance_id"])
-               if o["override_status"] == "conflict"}
+    local = {}
+    for row in project.overrides(instance["destination_instance_id"]):
+        local.setdefault(row["source_object_id"], set()).add(row["override_status"])
     result = {kind: [] for kind in MARKS}
     for row in project.objects(guid):
         object_id, item = row["source_object_id"], row["source_properties"]
         if row["status"] == "removed":
             if object_id in applied and object_id not in gone:
-                result["removed"].append((item, None))
-        elif row["status"] == "unresolved" or object_id in waiting:
+                # Saiu da origem mas o utilizador mexeu-lhe: só sai se ele decidir.
+                kept = object_id in local and "reset" not in local[object_id]
+                result["conflict" if kept else "removed"].append((item, None))
+        elif row["status"] == "unresolved" or "conflict" in local.get(object_id, ()):
             result["conflict"].append((None, item))
-        elif object_id in gone:
+        elif object_id in gone or needs_fallback(item):
             continue
         elif object_id not in applied:
             result["new"].append((None, item))
@@ -79,9 +83,9 @@ def for_plan(project, plan, entry):
             result["changed"].append((before, item))
         elif operation["op"] == "delete" and (item or before):
             result["removed"].append((item or before, None))
-    result["conflict"] = [
-        (None, rows[conflict["object_id"]]) for conflict in plan["conflicts"]
-        if conflict["destination_instance_id"] == entry["destination_instance_id"] and conflict["object_id"] in rows]
+    clashes = dict.fromkeys(c["object_id"] for c in plan["conflicts"]  # um objeto pode ter vários conflitos
+                            if c["destination_instance_id"] == entry["destination_instance_id"])
+    result["conflict"] = [(None, rows[object_id]) for object_id in clashes if object_id in rows]
     return result
 
 
@@ -100,7 +104,8 @@ def differences(before, after):
 
 def pending(project):
     """Uma linha por instância ligada: (instância, alterações por trazer)."""
-    return [(i, for_instance(project, i)) for i in project.manifest["instances"] if i["instance_state"] in ("linked", "conflict")]
+    return [(i, for_instance(project, i)) for i in project.manifest["instances"]
+            if i["instance_state"] in ("linked", "conflict")]
 
 
 def describe(changes):

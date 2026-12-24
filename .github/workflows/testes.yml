@@ -37,3 +37,16 @@ jobs:
         run: |
           mkdir "%RUNNER_TEMP%\Obra com espaços"
           call engine\iniciar.bat "%RUNNER_TEMP%\Obra com espaços" --once
+          if errorlevel 1 exit /b 1
+          rem Caminho escrito à mão, com as aspas de "Copiar como caminho" e barra no fim.
+          >"%RUNNER_TEMP%\resposta.txt" echo "%RUNNER_TEMP%\Obra com espaços\"
+          call engine\iniciar.bat "" --once <"%RUNNER_TEMP%\resposta.txt"
+          if errorlevel 1 exit /b 1
+          rem PDF arrastado, com o Layout atualizado por cima.
+          cd engine
+          python -c "import sys; from pathlib import Path; from tests import samples; Path(sys.argv[1], 'Planta piso 1.pdf').write_bytes(samples.plan())" "%RUNNER_TEMP%\Obra com espaços"
+          if errorlevel 1 exit /b 1
+          set GRAPHICSYNC_SEM_PAUSA=1
+          call importar.bat "%RUNNER_TEMP%\Obra com espaços\Planta piso 1.pdf"
+          if errorlevel 1 exit /b 1
+          .venv\Scripts\graphicsync.exe status "%RUNNER_TEMP%\Obra com espaços\GraphicSync" --json | findstr /C:"Planta piso 1"

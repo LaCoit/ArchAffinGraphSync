@@ -6,6 +6,7 @@
     affinity/reply.json          motor -> script, com o mesmo request_id
 """
 import shutil
+import traceback
 import uuid
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from . import GraphicSyncError, changes
 from .jobs import PROTOCOL, process_job
 from .pdf_scene import read_scene
 from .plan import confirm_plan, make_plan
-from .store import Project, backup_path, read_json, safe_name, stamped, write_atomic, write_json
+from .store import Project, backup_path, discard, read_json, safe_name, stamped, write_atomic, write_json
 
 KEEP_DOCUMENT_BACKUPS = 10
 FAILED = "job.failed.json"
@@ -91,9 +92,12 @@ def backup_document(project, path):
     folder = project.internal / "backups" / "affinity"
     folder.mkdir(parents=True, exist_ok=True)
     prefix = safe_name(str(source))
-    shutil.copy2(source, backup_path(folder, prefix, source.suffix))
+    try:
+        shutil.copy2(source, backup_path(folder, prefix, source.suffix))
+    except OSError as exc:
+        return f"não foi possível fazer cópia de segurança do documento Affinity ({exc})"
     for old in stamped(folder, prefix)[:-KEEP_DOCUMENT_BACKUPS]:
-        old.unlink()
+        discard(old)
     return None
 
 
@@ -101,7 +105,7 @@ def write_previews(project, plan):
     """Uma imagem por instância já colocada, com o que o plano vai mudar. Substitui as anteriores."""
     folder = project.root / "affinity" / "preview"
     for old in folder.glob("inst-*.png"):
-        old.unlink()
+        discard(old)
     entries = [e for e in plan["instances"] if e["action"] == "update"]
     done = {e["destination_instance_id"] for e in entries}
     for item in plan["conflicts"]:  # uma instância só com conflitos não tem entrada no plano
@@ -115,7 +119,8 @@ def write_previews(project, plan):
         found = changes.for_plan(project, plan, entry)
         if not any(found.values()):
             continue
-        path = folder / f"{safe_name(entry['destination_instance_id'])}.png"
+        # Nome novo de cada vez: a imagem anterior pode continuar aberta no Affinity.
+        path = folder / f"{safe_name(entry['destination_instance_id'])}-{plan['sync_id'][-8:]}.png"
         write_atomic(path, changes.preview(changes.layout_pdf(project, entry["source_layout_guid"]), found))
         previews.append({"name": entry["name"], "file": path.relative_to(project.root).as_posix(),
                          "summary": changes.summary(found)})
@@ -171,6 +176,9 @@ def answer_request(root):
         reply = handle_request(root, request)
     except GraphicSyncError as exc:
         reply = {"error": {"code": exc.code, "message": exc.message}}
+    except Exception as exc:  # sem resposta, o script ficava parado até ao limite de tempo
+        traceback.print_exc()
+        reply = {"error": {"code": "unexpected", "message": f"Erro no motor ({type(exc).__name__}): {exc}"}}
     reply = {"request_id": request_id, **reply}
     write_json(reply_path, reply)
     return reply

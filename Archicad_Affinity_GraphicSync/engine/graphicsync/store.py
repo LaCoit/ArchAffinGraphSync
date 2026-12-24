@@ -40,6 +40,12 @@ def replace(source, target):
             time.sleep(0.05)
 
 
+def discard(path):
+    """Apaga um ficheiro que já não serve. Se o Affinity o tiver aberto, fica para a próxima vez."""
+    with contextlib.suppress(OSError):
+        path.unlink()
+
+
 def backup_path(folder, prefix, suffix):
     """Nome livre e posterior a todos os existentes: o relógio do Windows repete-se durante ~15 ms."""
     moment, form = datetime.now(timezone.utc), "%Y%m%dT%H%M%S%fZ"
@@ -129,7 +135,7 @@ class Project:
             previous = self.manifest_path.read_bytes()
             write_atomic(backup_path(self.internal / "backups", "manifest", ".json"), previous)
             for old in self.backups()[:-KEEP_BACKUPS]:
-                old.unlink()
+                discard(old)
         write_json(self.manifest_path, self.manifest)
 
     def backups(self):
@@ -213,7 +219,7 @@ class Project:
         used = {(v.get("fill") or {}).get("image") for v in merged.values()}
         for path in (self.root / self.images_directory(guid)).glob("*.png"):
             if path.name not in used:
-                path.unlink()
+                discard(path)
 
     # --- imagens -----------------------------------------------------------------
 

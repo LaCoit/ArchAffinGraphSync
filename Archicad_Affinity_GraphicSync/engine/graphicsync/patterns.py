@@ -194,5 +194,5 @@ def prepare(data):
             output = io.BytesIO()
             pdf.save(output, compress_streams=False)
             return output.getvalue(), blending
-    except (pikepdf.PdfError, ValueError, TypeError, AttributeError, KeyError):
+    except Exception:  # o pikepdf usa muitos tipos de erro; as tramas passam então a imagem
         return data, True

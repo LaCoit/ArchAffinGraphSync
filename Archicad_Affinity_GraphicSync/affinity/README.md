@@ -17,7 +17,7 @@ A importação da Biblioteca só aceita `.afscript`, por isso o `.js` entra pelo
 ## Usar
 
 1. Abrir o motor: arrastar a pasta `GraphicSync` do projeto para `engine/iniciar.bat`. Deixar a janela aberta.
-2. Publicar no Archicad (ou `graphicsync import`, ver `engine/README.md`).
+2. Publicar no Archicad (sem o Add-On: arrastar o PDF para `engine/importar.bat`).
 3. No Affinity, com o documento **guardado**: **Janela > Scripts > Biblioteca de scripts**, botão direito em *Graphic Sync* > **Executar script**.
 4. Na primeira vez, escolher o `graphicsync.manifest.json` do projeto. Depois o documento lembra-se.
 5. Escolher a ação, ler o resumo e confirmar. Guardar o documento.

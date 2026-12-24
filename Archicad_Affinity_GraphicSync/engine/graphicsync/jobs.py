@@ -1,5 +1,6 @@
 """Processa jobs do Add-On (specs/job-contract.md)."""
 import hashlib
+import traceback
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from . import GraphicSyncError
@@ -91,10 +92,14 @@ def process_job(job_path):
                 error = exc
             except OSError as exc:
                 error = GraphicSyncError("file_error", f"Erro de ficheiro: {exc}")
+            except Exception as exc:  # um PDF inesperado não pode parar o motor nem os outros Layouts
+                traceback.print_exc()
+                error = GraphicSyncError("unexpected", f"Erro inesperado ({type(exc).__name__}): {exc}")
             else:
                 response["changed_layouts" if changed else "unchanged_layouts"].append(guid)
                 response["warnings"] += [f"{layout['source_layout_name']}: {w}" for w in warnings]
                 continue
+            project.load()  # esquece o que tenha ficado a meio deste Layout
             response["failed_layouts"].append(guid)
             response["errors"].append({"code": error.code, "source_layout_guid": guid, "message": error.message})
         if response["failed_layouts"]:

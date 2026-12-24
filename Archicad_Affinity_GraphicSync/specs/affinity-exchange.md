@@ -24,7 +24,7 @@ Propriedades: `text.content`, `font`, `fill`, `stroke`, `geometry`, `transform`,
 
 `request_id` igual ao do pedido e um de: `plan`, `previews`, `confirmed` (IDs) ou `error` (`code`, `message`). O script espera 90 s.
 
-`previews[]`: `name`, `file` (PNG relativo ao projeto) e `summary`; vem com `warnings[]`. As imagens ficam em `affinity/preview/` e são substituídas no pedido seguinte. Nada é aplicado.
+`previews[]`: `name`, `file` (PNG relativo ao projeto) e `summary`; vem com `warnings[]`. As imagens ficam em `affinity/preview/` e têm nome novo em cada pedido; as anteriores são apagadas, salvo se ainda estiverem abertas. Nada é aplicado.
 
 | Código | O script |
 |---|---|

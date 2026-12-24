@@ -8,7 +8,7 @@ import uuid
 
 from . import GraphicSyncError
 from .jobs import needs_fallback
-from .store import now, read_json, write_json
+from .store import discard, now, read_json, write_json
 
 EXCHANGE_VERSION = "1"
 KEEP_PLANS = 50
@@ -142,7 +142,7 @@ def make_plan(project, state, document_path=None, place=(), change=None):
     write_json(plan_path(project, sync_id), plan)
     plans = sorted(plan_path(project, "x").parent.glob("sync-*.json"), key=lambda p: p.stat().st_mtime_ns)
     for old in plans[:-KEEP_PLANS]:
-        old.unlink()
+        discard(old)
     return plan
 
 
@@ -275,9 +275,11 @@ def plan_instance(project, instance, scanned, plan):
         if object_id in alive or object_id in blocked:
             continue
         local = overrides.get(object_id, [])
-        for row in local:
-            row["override_status"] = "orphaned"
-        if local:
+        dropped = any(row["override_status"] == "reset" for row in local)  # o utilizador aceitou que saia
+        if not dropped:
+            for row in local:
+                row["override_status"] = "orphaned"
+        if local and not dropped:
             plan["conflicts"].append(conflict(instance, object_id, "removed", None, None))
             instance["instance_state"] = "conflict"
         else:
@@ -469,7 +471,8 @@ def find_overrides(project, instance_id, object_id, name=None):
 
 def resolve_conflict(project, instance_id, object_id, keep, name=None):
     """keep='local' mantém a versão do Affinity perante a origem atual; 'source' aceita a origem."""
-    rows = [o for o in find_overrides(project, instance_id, object_id, name) if o["override_status"] == "conflict"]
+    rows = [o for o in find_overrides(project, instance_id, object_id, name)
+            if o["override_status"] == "conflict" or o["override_status"] == "orphaned" and keep == "source"]
     if not rows:
         raise GraphicSyncError("no_conflict", "Este objeto não tem conflitos.")
     item = project.find("objects", source_layout_guid=rows[0]["source_layout_guid"], source_object_id=object_id)

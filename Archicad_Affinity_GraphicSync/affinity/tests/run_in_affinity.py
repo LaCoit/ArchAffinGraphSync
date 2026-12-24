@@ -294,8 +294,12 @@ def exchange(session):
         check("colocar pela janela", "Feito" in said[-1] and len(s.project.manifest["instances"]) == 1, said[-1])
         said = user("Sincronizar")
         check("nada para atualizar", "Não há nada" in said[-1], said[-1])
+        tag = s.js(NODE + "return doc && G.findContainers(doc)[0].tag.project;")
+        check("o documento lembra-se da pasta", tag == s.windows, tag)
         s.publish(*[p.replace("Cozinha", "Sala") for p in FIRST])
         said = user("Ver o que vai mudar")
+        refused = user("Sincronizar")
+        check("não corre sobre a imagem", "volte ao separador" in refused[-1], refused[-1])
         opened = s.js("""const d = Document.current, name = d.title; const image = !d.path || /preview/.test(d.path);
             if (image) d.close();
             const mine = [...Document.all].find(x => x.path && x.title.startsWith('graphicsync-teste'));

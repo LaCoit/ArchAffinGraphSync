@@ -4,7 +4,11 @@ Lê os PDFs dos Layouts, reconhece cada objeto entre versões e calcula o que mu
 
 ## Windows
 
-Arrastar a pasta `GraphicSync` do projeto para `iniciar.bat`. A primeira vez instala o necessário na pasta `.venv`, ao lado. Só precisa de [Python](https://www.python.org/downloads/).
+Arrastar a pasta `GraphicSync` do projeto para `iniciar.bat`. A primeira vez instala o necessário na pasta `.venv`, ao lado. Só precisa de [Python](https://www.python.org/downloads/) 3.11 ou mais recente.
+
+Sem o Add-On: arrastar os PDFs dos Layouts para `importar.bat`. O projeto é criado na pasta `GraphicSync`, ao lado dos PDFs, e o nome do ficheiro identifica o Layout.
+
+Primeira experiência, passo a passo: `docs/11_TESTAR_NO_WINDOWS.md`.
 
 ## Comandos
 
@@ -15,7 +19,7 @@ Arrastar a pasta `GraphicSync` do projeto para `iniciar.bat`. A primeira vez ins
 | `run PROJETO` | Fica à espera do Archicad e do Affinity (é o que o `iniciar.bat` faz) |
 | `import PROJETO planta.pdf --name "Planta piso 1"` | Usar **sem o Add-On**: um PDF de uma página, publicado à mão. Usar sempre o mesmo nome para o mesmo Layout |
 | `status PROJETO` | Layouts, instâncias, alterações locais, conflitos e respetivos IDs |
-| `resolve PROJETO INSTÂNCIA OBJETO --keep local` ou `source` | Decidir um conflito |
+| `resolve PROJETO INSTÂNCIA OBJETO --keep local` ou `source` | Decidir um conflito. Se o objeto saiu do Archicad, `source` apaga-o; sem decisão, fica |
 | `reset PROJETO INSTÂNCIA OBJETO [--property ...]` | Voltar à versão do Archicad |
 | `restore PROJETO INSTÂNCIA OBJETO` | Trazer de volta um objeto apagado no Affinity |
 | `detach PROJETO INSTÂNCIA` | Deixar de sincronizar uma instância |
