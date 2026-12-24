@@ -62,7 +62,11 @@ def work_once(root):
 
 
 def command_run(args):
-    root = Path(args.project).resolve()
+    # "Copiar como caminho", no Explorador do Windows, traz aspas.
+    typed = args.project or input("Pasta GraphicSync do projeto (ao lado do .pln): ")
+    if not typed.strip(' "'):
+        raise GraphicSyncError("path_missing", "Falta indicar a pasta.")
+    root = Path(typed.strip(' "')).resolve()
     if not root.is_dir():
         raise GraphicSyncError("path_missing", f"A pasta não existe: {root}")
     if (root / "graphicsync.manifest.json").exists():
@@ -259,7 +263,7 @@ def build_parser():
 
 
 def main(argv=None):
-    for stream in (sys.stdout, sys.stderr):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = build_parser().parse_args(argv)
@@ -273,6 +277,9 @@ def main(argv=None):
     except GraphicSyncError as exc:
         error = {"code": exc.code, "message": exc.message}
         print(f"Erro: {exc.message}", file=sys.stderr)
+    except EOFError:
+        error = {"code": "path_missing", "message": "Falta indicar a pasta."}
+        print("Erro: falta indicar a pasta.", file=sys.stderr)
     except OSError as exc:
         error = {"code": "file_error", "message": str(exc)}
         print(f"Erro de ficheiro: {exc}", file=sys.stderr)

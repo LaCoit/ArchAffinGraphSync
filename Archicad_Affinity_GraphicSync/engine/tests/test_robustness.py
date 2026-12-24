@@ -1,7 +1,6 @@
 """Falhas a meio, ficheiros ocupados (comuns no Windows) e PDFs estranhos: nada fica a meias nem parado."""
 import contextlib
 import io
-import json
 from pathlib import Path
 from unittest import mock
 
@@ -99,6 +98,13 @@ class RobustnessTests(SyncCase):
         plan = self.sync()
         self.assertEqual([o["op"] for o in plan["instances"][0]["operations"]], ["delete"])
         self.assertEqual(self.make()["conflicts"], [])
+
+    def test_run_asks_for_the_folder(self):
+        self.publish(samples.plan())
+        for typed, code in ((f'"{self.root}" ', 0), ('""', 2), ("", 2)):
+            with mock.patch("builtins.input", return_value=typed), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["run", "", "--once"]), code)
 
     def test_strange_pdf_content_is_left_alone(self):
         data = samples.plan()
