@@ -92,18 +92,32 @@ function familyCandidates(font, family) {
 
 const normalName = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** Movimentos mínimos (id, depois de quê) para pôr `current` pela ordem `wanted`; os outros ficam onde estão. */
+/**
+ * Movimentos mínimos para pôr `current` pela ordem `wanted`: [id, vizinho, antes?], por esta ordem.
+ * Fica quieta a maior sequência já ordenada; o que não está em `wanted` não conta.
+ */
 function orderMoves(current, wanted) {
-    const list = [...current], moves = [];
-    for (let i = 1; i < wanted.length; i++) {
-        const [previous, id] = [wanted[i - 1], wanted[i]];
-        const managed = list.filter(k => wanted.includes(k));
-        if (managed[managed.indexOf(previous) + 1] === id)
-            continue;
-        list.splice(list.indexOf(id), 1);
-        list.splice(list.indexOf(previous) + 1, 0, id);
-        moves.push([id, previous]);
-    }
+    const rank = new Map(wanted.map((id, i) => [id, i]));
+    const ranks = current.filter(id => rank.has(id)).map(id => rank.get(id));
+    const tails = [], before = [];
+    ranks.forEach((value, i) => {
+        let low = 0, high = tails.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (ranks[tails[middle]] < value) low = middle + 1; else high = middle;
+        }
+        before[i] = low ? tails[low - 1] : -1;
+        tails[low] = i;
+    });
+    const still = new Set();
+    for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = before[i])
+        still.add(wanted[ranks[i]]);
+    const first = wanted.find(id => still.has(id));
+    const moves = [];
+    wanted.forEach((id, i) => {
+        if (!still.has(id))
+            moves.push(i ? [id, wanted[i - 1], false] : [id, first, true]);
+    });
     return moves;
 }
 
@@ -447,9 +461,9 @@ function applyInstance(factory, plan, entry, containers) {
     // 3. Ordem dos que já existiam.
     if (entry.order) {
         const current = [...nodes.keys()].filter(id => !operations('delete').some(o => o.object_id === id));
-        for (const [id, previous] of orderMoves(current, entry.order))
+        for (const [id, neighbour, isBefore] of orderMoves(current, entry.order))
             doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, nodes.get(id).node),
-                nodes.get(previous).node, NodeMoveType.After, NodeChildType.Main));
+                nodes.get(neighbour).node, isBefore ? NodeMoveType.Before : NodeMoveType.After, NodeChildType.Main));
     }
 
     // 4. Criar tudo de uma vez e só mover os que não ficam no fim.
@@ -588,9 +602,18 @@ function askOk(project, request) {
 
 // --- interface ---------------------------------------------------------------------------------
 
+/** Fora das pastas autorizadas o Affinity lança um erro em vez de responder. */
+function reachable(path) {
+    try {
+        return FileSystemApi.exists(path);
+    } catch {
+        return false;
+    }
+}
+
 function findProject(containers) {
     for (const { tag } of containers)
-        if (tag.project && FileSystemApi.exists(join(tag.project, 'graphicsync.manifest.json')))
+        if (tag.project && reachable(join(tag.project, 'graphicsync.manifest.json')))
             return tag.project;
     Application.alert('Escolha o ficheiro graphicsync.manifest.json do projeto (pasta GraphicSync, ao lado do .pln).', 'Graphic Sync');
     const path = Application.chooseFile();
@@ -598,6 +621,8 @@ function findProject(containers) {
         return null;
     if (!/[\\/]graphicsync\.manifest\.json$/i.test(path))
         throw new Error('esse ficheiro não é um graphicsync.manifest.json');
+    if (!reachable(path))
+        throw new Error('o Affinity não tem acesso a essa pasta. Junte-a em Configurações > Scripts e tente de novo');
     return path.replace(/[\\/][^\\/]*$/, '');
 }
 
@@ -646,7 +671,11 @@ function synchronise(doc, project, place) {
     if (!Application.confirm([...summary, '', 'Aplicar?'].join('\n'), 'Graphic Sync'))
         return null;
     const warnings = applyPlan(doc, plan);
-    askOk(project, { action: 'confirm', state: readState(doc) });
+    try {
+        askOk(project, { action: 'confirm', state: readState(doc) });
+    } catch (error) {
+        warnings.push(`O documento foi atualizado, mas o motor não o registou (${error.message}). Fica registado na próxima sincronização.`);
+    }
     return ['Feito. Guarde o documento.', ...warnings];
 }
 
@@ -662,7 +691,9 @@ function chooseAction(layouts) {
         } },
     ];
     const dialog = Dialog.create('Graphic Sync');
+    dialog.initialWidth = 520; // os nomes dos Layouts não cabem na largura normal
     const combo = dialog.addColumn().addGroup('').addComboBox('Ação:', actions.map(a => a.label), 0);
+    combo.isFullWidth = true;
     return dialog.runModal().equals(DialogResult.Ok) ? actions[combo.selectedIndex] : null;
 }
 
@@ -687,5 +718,9 @@ function main() {
     }
 }
 
-module.exports = { main, applyPlan, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-    multiply, orderMoves, readState, registerCopies, same };
+// A Biblioteca de scripts corre o ficheiro de cima a baixo; os testes declaram GRAPHICSYNC_TEST e chamam as peças.
+if (typeof GRAPHICSYNC_TEST === 'undefined')
+    main();
+else
+    module.exports = { main, applyPlan, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
+        multiply, orderMoves, readState, registerCopies, same };

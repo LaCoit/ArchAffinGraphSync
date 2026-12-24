@@ -1,0 +1,84 @@
+'use strict';
+// node --test affinity/tests/pure.test.js — só o cálculo; o resto precisa do Affinity (run_in_affinity.py).
+
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const test = require('node:test');
+
+const source = readFileSync(join(__dirname, '..', 'graphicsync.js'), 'utf8');
+const loaded = { exports: {} };
+new Function('module', 'require', 'GRAPHICSYNC_TEST', source)(loaded, () => ({}), true);
+const { changedProperties, describePlan, familyCandidates, fontTraits, hash, multiply, orderMoves, same } = loaded.exports;
+
+test('multiplicar matrizes aplica primeiro a da direita', () => {
+    assert.deepEqual(multiply([1, 0, 10, 0, 1, 5], [2, 0, 0, 0, 2, 0]), [2, 0, 10, 0, 2, 5]);
+    assert.deepEqual(multiply([2, 0, 0, 0, 2, 0], [1, 0, 10, 0, 1, 5]), [2, 0, 20, 0, 2, 10]);
+});
+
+test('ruído numérico de guardar e reabrir não é alteração', () => {
+    const applied = { transform: [1, 0, 625.0039370078, 0, 1, 1771.98425], fill: [0, 0, 0, 255], text: 'Sala' };
+    assert.deepEqual(changedProperties(applied, { ...applied, transform: [1, 0, 625.0039372, 0, 1, 1771.98426] }), {});
+    assert.deepEqual(changedProperties(applied, { ...applied, fill: null }), { fill: null });
+    assert.deepEqual(changedProperties(applied, { ...applied, transform: [1, 0, 625.1, 0, 1, 1771.98425] }),
+        { transform: [1, 0, 625.1, 0, 1, 1771.98425] });
+    assert.equal(same([1, 2], [1, 2, 3]), false);
+    assert.equal(same(null, {}), false);
+});
+
+test('tipos de letra do PDF', () => {
+    assert.deepEqual(fontTraits('Arial-BoldItalicMT'), { weight: 700, italic: true });
+    assert.deepEqual(fontTraits('Calibri,Bold'), { weight: 700, italic: false });
+    assert.deepEqual(fontTraits('OpenSans-SemiBold'), { weight: 600, italic: false });
+    assert.deepEqual(fontTraits('BoldFamily-Regular'), { weight: 400, italic: false });
+    assert.deepEqual(familyCandidates('ArialMT', 'Arial'), ['Arial', 'ArialMT']);
+    assert.ok(familyCandidates('TimesNewRomanPSMT').includes('TimesNewRoman'));
+});
+
+test('hash estável e sensível', () => {
+    assert.equal(hash('abc'), hash('abc'));
+    assert.notEqual(hash('abc'), hash('abd'));
+});
+
+function applyMoves(list, moves) {
+    const result = [...list];
+    for (const [id, neighbour, isBefore] of moves) {
+        result.splice(result.indexOf(id), 1);
+        result.splice(result.indexOf(neighbour) + (isBefore ? 0 : 1), 0, id);
+    }
+    return result;
+}
+
+test('reordenar: ordem certa com o mínimo de movimentos', () => {
+    assert.deepEqual(orderMoves(['a', 'b', 'c'], ['a', 'b', 'c']), []);
+    assert.equal(orderMoves(['a', 'b', 'c', 'd'], ['d', 'a', 'b', 'c']).length, 1);
+    assert.equal(orderMoves(['a', 'b', 'c', 'd'], ['b', 'c', 'd', 'a']).length, 1);
+    let seed = 7;
+    const random = n => (seed = seed * 48271 % 2147483647) % n;
+    for (let round = 0; round < 500; round++) {
+        const current = Array.from({ length: 1 + random(12) }, (_, i) => `n${i}`);
+        const wanted = current.filter(() => random(5) > 0);
+        for (let i = wanted.length - 1; i > 0; i--) {
+            const j = random(i + 1);
+            [wanted[i], wanted[j]] = [wanted[j], wanted[i]];
+        }
+        const result = applyMoves(current, orderMoves(current, wanted));
+        assert.deepEqual(result.filter(id => wanted.includes(id)), wanted);
+        assert.equal(result.length, current.length);
+    }
+});
+
+test('reordenar milhares é imediato', () => {
+    const ids = Array.from({ length: 20000 }, (_, i) => i);
+    const start = Date.now();
+    assert.equal(orderMoves(ids, [...ids.slice(1), 0]).length, 1);
+    assert.ok(Date.now() - start < 2000);
+});
+
+test('resumo mostra conflitos e avisos, sem encher o ecrã', () => {
+    const conflicts = Array.from({ length: 12 }, (_, i) => ({ instance_name: 'Planta', property: 'fill', object_id: `o${i}` }));
+    const lines = describePlan({ instances: [{ name: 'Planta', operations: [{ op: 'update' }], order: null }], conflicts, warnings: ['x'] });
+    assert.equal(lines[0], 'Planta: 0 novos, 1 alterados, 0 apagados');
+    assert.ok(lines.includes('… e mais 2'));
+    assert.ok(lines.includes('• x'));
+});

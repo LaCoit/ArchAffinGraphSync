@@ -7,6 +7,7 @@ Precisa do Affinity aberto com o MCP ativo e com acesso à Área de Trabalho. Cr
 """
 import argparse
 import json
+import subprocess
 import sys
 import tempfile
 import time
@@ -47,7 +48,7 @@ class Session:
     def js(self, body):
         """Corre `body` com o script carregado. `body` devolve um valor convertível em JSON."""
         output = self.affinity.run(
-            f"{ADAPTER}\nconst G = module.exports;\nconst result = (() => {{ {body} }})();\n"
+            f"const GRAPHICSYNC_TEST = true;\n{ADAPTER}\nconst G = module.exports;\nconst result = (() => {{ {body} }})();\n"
             f"console.log('{MARK}' + JSON.stringify(result ?? null) + '{MARK}');")
         if output.count(MARK) != 2:
             raise RuntimeError(output)
@@ -189,6 +190,16 @@ def run(session):
     check("objeto novo na ordem certa", result["ids"] == source and len(set(source) - before) == 1)
     check("segunda sincronização sem nada a fazer", s.plan()["instances"] == [])
 
+    # A origem traz a parede para a frente da porta e o último objeto para o fundo.
+    shuffled = [SHAPES, second[0], *second[2:5], second[1]]
+    s.publish(*shuffled)
+    s.sync()
+    ids = [o["source_object_id"] for o in s.state()["instances"][0]["objects"]]
+    check("nova ordem da origem", ids == [o["source_object_id"] for o in s.project.objects(s.layout)
+          if o["source_object_id"] != narrow and o["status"] != "removed"] and s.plan()["instances"] == [])
+    s.publish(*second)
+    s.sync()
+
     # Conflito, decisão e reposição.
     s.js(NODE + f"doc.executeCommand(DocumentCommand.createSetText(wholeText(doc, find('{label}')), 'Living'));")
     third = [p.replace("Sala de estar", "Quarto") for p in second]
@@ -252,6 +263,52 @@ def run(session):
           and len({c["destination_instance_id"] for c in copies}) == 2 and s.plan()["instances"] == [])
 
 
+USER = """
+const messages = [];
+Application.alert = text => messages.push(text);
+Application.confirm = text => { messages.push(text); return ANSWERS.length ? ANSWERS.shift() : true; };
+Application.chooseFile = () => PROJECT + '\\\\graphicsync.manifest.json';
+Dialog.create = () => ({ addColumn: () => ({ addGroup: () => ({ addComboBox: (label, items) => ({
+    get selectedIndex() { return items.findIndex(i => i.startsWith(CHOICE)); } }) }) }), runModal: () => DialogResult.Ok });
+G.main();
+return messages;"""
+
+
+def exchange(session, desktop):
+    """O script inteiro, com o motor a correr ao lado. Só as janelas são simuladas."""
+    s, check = session, session.check
+    s.js(NEW_DOCUMENT)
+    s.publish(*FIRST)
+    windows = s.js("return Application.userDesktopPath;") + "\\" + str(s.root.relative_to(desktop)).replace("/", "\\")
+    engine = subprocess.Popen([sys.executable, "-B", "-m", "graphicsync.cli", "run", str(s.root)],
+                              cwd=HERE.parents[1] / "engine", stdout=subprocess.DEVNULL)
+
+    def user(choice, *answers):
+        return s.js(f"const CHOICE = {json.dumps(choice)}, ANSWERS = {json.dumps(answers)}, PROJECT = {json.dumps(windows)};{USER}")
+
+    try:
+        said = user("Colocar")
+        check("colocar pela janela", "Feito" in said[-1] and len(s.project.manifest["instances"]) == 1, said[-1])
+        said = user("Sincronizar")
+        check("nada para atualizar", "Não há nada" in said[-1], said[-1])
+        s.publish(*[p.replace("Cozinha", "Sala") for p in FIRST])
+        said = user("Sincronizar", False)
+        check("recusar não altera", s.plan()["instances"] != [] and "1 alterados" in said[-1], said[-1].splitlines()[0])
+        said = user("Sincronizar")
+        check("sincronizar pela janela", "Feito" in said[-1] and s.plan()["instances"] == [], said[-1])
+        backups = list((s.root / ".graphicsync" / "backups" / "affinity").glob("*"))
+        note = "" if backups else "sem cópia: neste sistema o motor não vê o caminho do Affinity"
+        check("cópia de segurança do .af", backups or sys.platform != "win32", note)
+        s.js("""const d = Document.current; d.save();
+            d.saveAs(Application.userDesktopPath + '\\\\graphicsync-teste-copia.af'); return null;""")
+        said = user("Sincronizar", False, True)
+        ids = {i["destination_instance_id"] for i in s.project.manifest["instances"]}
+        check("Guardar Como tratado como cópia", len(ids) == 2 and any("MESMO documento" in m for m in said), said[-1])
+    finally:
+        engine.terminate()
+        engine.wait()
+
+
 def stress(session, count=3000):
     session.js(NEW_DOCUMENT.replace("graphicsync-teste", "graphicsync-teste-grande"))
     lines = [f"0 G 0.3 w {20 + i % 100 * 8} {20 + i // 100 * 17} m {26 + i % 100 * 8} {30 + i // 100 * 17} l S" for i in range(count)]
@@ -267,13 +324,15 @@ def stress(session, count=3000):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "stress"))
+    parser.add_argument("--only", choices=("cycle", "exchange", "stress"))
+    parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
+                        help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    for name, test in (("cycle", run), ("stress", stress)):
+    for name, test in (("cycle", run), ("exchange", lambda s: exchange(s, args.desktop)), ("stress", stress)):
         if args.only not in (None, name):
             continue
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(prefix="graphicsync-teste-", dir=args.desktop if name == "exchange" else None) as folder:
             session = Session(folder)
             session.js(CLOSE_TESTS)
             try:

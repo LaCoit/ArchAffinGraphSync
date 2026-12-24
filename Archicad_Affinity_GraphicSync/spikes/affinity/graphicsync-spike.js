@@ -206,4 +206,4 @@ function main() {
     alert(report);
 }
 
-module.exports.main = main;
+main();
