@@ -1,16 +1,23 @@
 # Add-On Archicad 30 — Graphic Sync
 
-Acrescenta um comando de menu, **Graphic Sync: publicar Layouts**, que publica cada Layout num PDF e escreve o `job.json` para o motor (`specs/job-contract.md` v0.4).
+Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Publicar Layouts...** publica cada Layout num PDF e escreve o `job.json` para o motor (`specs/job-contract.md` v0.4).
 
-**Estado: compila, mas nunca foi aberto num Archicad.** Usar primeiro numa cópia do projeto.
+**Estado: testado no Archicad 30.0.0 INT em modo DEMO (Linux/Wine), até ao momento de gravar o PDF.** Gravar precisa de IDs registados. Usar primeiro numa cópia do projeto.
+
+| Opção | O que faz |
+|---|---|
+| Publicar Layouts... | Descrito abaixo |
+| Abrir a pasta GraphicSync | Abre a pasta ao lado do `.pln` |
+| Ver o registo da última publicação | Abre o `addon-ultima-execucao.txt` |
+| Como usar... | Passos resumidos |
 
 ## O que faz
 
 1. Procura o Publisher Set chamado exatamente `Graphic Sync`. É nele que se escolhem os Layouts: publica todos os que lá estiverem.
 2. Identifica cada Layout pelo GUID, nunca pelo nome. Um item que não consiga identificar fica de fora e aparece na confirmação.
 3. Mostra a lista e pede confirmação.
-4. Atualiza os Drawings desatualizados. Se algum não atualizar, avisa e pergunta se deve continuar.
-5. Publica um Layout de cada vez, numa pasta só dele, e exige exatamente um PDF completo.
+4. Atualiza os Drawings que o Archicad não dê como atuais. Num projeto acabado de abrir são quase todos, e pode demorar minutos. Se algum não atualizar, avisa e pergunta se deve continuar.
+5. Publica um Layout de cada vez, numa pasta só dele, e exige exatamente um PDF completo. À primeira falha pergunta se deve continuar.
 6. Escreve `GraphicSync/.staging/<job_id>/job.json` e mostra o caminho. Não inicia o motor.
 
 A pasta `GraphicSync` fica ao lado do `.pln`. O Add-On não guarda o `.pln`; atualizar Drawings pode deixá-lo com alterações por guardar.
@@ -37,7 +44,10 @@ Ou seja, o modo DEMO deve servir para ver se o Add-On carrega e se identifica os
 2. No GitHub, em *Settings → Secrets and variables → Actions → Variables*, criar `ARCHICAD_DEVELOPER_ID` e `ARCHICAD_LOCAL_ID` com os números recebidos. **A chave de autorização não deve ir para o GitHub.**
 3. Em *Actions → Add-On Archicad 30*, carregar em *Run workflow*. O artefacto passa a chamar-se `...-REGISTADO-apx`.
 
-O comportamento com uma licença educacional não foi confirmado.
+TESTED no Archicad 30 (24-12-2026):
+
+- **Licença educacional: recusa os IDs `1/1`.** O Add-On aparece com um triângulo no Add-On Manager e o menu não surge.
+- **Modo DEMO: carrega**, identifica os Layouts e atualiza os Drawings. Ao gravar: "cannot be used with this Archicad License".
 
 ## Obter e instalar (Windows)
 
@@ -69,6 +79,7 @@ Em qualquer caso, enviar o `addon-ultima-execucao.txt`. Contém caminhos e nomes
 - Se alguns Layouts falharem, o job é criado com os restantes, e a mensagem final indica os que faltam.
 - Drawings colocados no Master Layout não são verificados.
 - Se o set não estiver em PDF, o Add-On avisa antes de publicar, mas depende do que o Archicad indicar. Não usar neste set itens configurados para impressora.
+- Publicar altera a pasta de destino guardada no set `Graphic Sync`. Não usar esse set para outros fins.
 - Guardar o `.pln` com outro nome na mesma pasta faz o Add-On perguntar se é o mesmo projeto.
 
 ## FACT / HYPOTHESIS / TESTED
@@ -81,15 +92,19 @@ FACT = escrito no DevKit 30.3000 ou na documentação oficial. TESTED = executad
 | JSON, validação, pastas, escolha do PDF e escrita por troca de nome | TESTED (Windows e Linux, ficheiros sintéticos) | `tests/CoreTests.cpp` |
 | `sourceGuid` é o GUID do item de origem no Navigator, e `db` a base de dados do item | FACT | `APIdefs_Navigator.h` |
 | `API_DatabaseUnId.elemSetId` é o identificador único da base de dados | FACT | `APIdefs_Database.h` |
-| O `db` de um item do Publisher, ou o do item indicado por `sourceGuid`, aponta para o Layout | HYPOTHESIS | O Add-On lê as duas vias, recusa se discordarem e exige que o GUID conste de `ACAPI_Database_GetLayoutDatabases` |
-| Esse GUID mantém-se ao mudar o nome, guardar e reabrir | HYPOTHESIS | Passos 4 e 5 |
+| O `db` de um item do Publisher, e o do item indicado por `sourceGuid`, apontam para o Layout | TESTED (22 Layouts, as duas vias iguais) | O Add-On recusa se discordarem |
+| Esse GUID mantém-se ao guardar e reabrir | TESTED (22 Layouts) | Passo 5 |
+| Esse GUID mantém-se ao mudar o nome do Layout | HYPOTHESIS | Passo 4 |
 | `Publish` recebe o `rootGuid` do set e os GUIDs dos itens do Publisher | HYPOTHESIS forte | Exemplo `Navigator_Test` do DevKit; o cabeçalho só diz "publish only these items" |
 | `Publish` só termina depois de o PDF estar escrito | HYPOTHESIS | Se não, o Add-On acusa PDF em falta ou incompleto |
 | Tamanho do Layout em mm (`API_LayoutInfo.sizeX/sizeY`) | FACT | `APIdefs_Environment.h` |
 | Estado do Drawing: 1 atualizado, 0 modificado, -1 outro | FACT | `ACAPI_Database.h` |
-| `ACAPI_Drawing_Update_Drawings` funciona num Layout que não está aberto na janela | HYPOTHESIS | O estado é verificado de novo depois de atualizar |
+| Ao abrir o projeto, o estado pode vir -1 e passa a 1 depois de atualizar | TESTED (43 de 44 Drawings) | Registo da execução |
+| `Publish` devolve `NoError` mesmo que o utilizador cancele ou a licença não deixe gravar | TESTED (modo DEMO) | O Add-On verifica se há ficheiro |
+| `ACAPI_Drawing_Update_Drawings` funciona num Layout que não está aberto na janela | TESTED | O estado é verificado de novo depois de atualizar |
 | `mimeType` permite saber se o item está em PDF | HYPOTHESIS | Só é usado para avisar |
-| Carrega, mostra o menu e publica no Archicad 30 | **por testar** | Secção "Testar" |
+| Carrega e mostra o menu no Archicad 30 | TESTED (modo DEMO, Wine) | |
+| Grava os PDFs e o `job.json` no Archicad 30 | **por testar** | Exige IDs registados |
 
 ## Compilar
 

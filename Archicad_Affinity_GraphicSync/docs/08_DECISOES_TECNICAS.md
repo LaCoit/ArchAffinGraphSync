@@ -53,3 +53,6 @@
 
 ## ADR-018 — Transformação não é geometria
 **Estado:** aceite. Mover, rodar ou escalar no Affinity soma-se à geometria nova da origem e não gera conflito. Editar os pontos de uma curva gera.
+
+## ADR-019 — Juntar os fragmentos do Archicad
+**Estado:** aceite. Uma planta A3 real traz 60 a 93 mil caminhos, quase todos traços de décimas de milímetro. O motor junta os que são opacos, do mesmo estilo, seguidos na ordem de pintura e a menos de 0,3 mm uns dos outros (72 689 → 10 427 objetos). A imagem mantém-se e uma alteração só afeta o objeto desse sítio. Custo: no Affinity seleciona-se o conjunto, não cada traço.

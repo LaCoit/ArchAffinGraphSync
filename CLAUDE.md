@@ -6,7 +6,7 @@ Ponte de sincronização 2D manual Archicad 30 → Affinity: Layouts publicados 
 - Schema, exemplo, contrato e docs mudam em conjunto, com entrada no `CHANGELOG.md`.
 - Validar manifesto: `python3 tools/validate_manifest.py [ficheiro]` (a partir da pasta do dossier).
 - Testes: em `engine/`, `python -m unittest discover -s tests -t .` (precisa de `pypdfium2`); `node --test affinity/tests/pure.test.js`; com o Affinity aberto, `affinity/tests/run_in_affinity.py`.
-- Archicad, Affinity e Add-On são testados num PC Windows do utilizador; aqui só se escreve e testa o que é independente deles. Linux/Wine fica para depois.
+- O alvo é Windows, mas Affinity e Archicad 30 (licença EDU) também estão neste PC em Wine e servem para testar. No Archicad usar só cópias de projetos; o Add-On sem registo só carrega com `-DEMO`, que não grava PDFs.
 - Distinguir sempre FACT (documentado) de TESTED (provado na versão exata).
 
 ## Agentes

@@ -39,3 +39,10 @@
 - Transformação local deixa de entrar em conflito com geometria da origem (ADR-018).
 - Spike corrigido para a API real; documentação do SDK corrigida.
 - CI: testes em Windows e Linux.
+
+## 0.6 — 24-12-2026
+- Add-On: menu próprio "Graphic Sync" na barra do Archicad, com publicar, abrir pasta, ver registo e ajuda.
+- Add-On: primeiro teste no Archicad 30 real (modo DEMO). Corrigidos o ID repetido no nome do Layout, a insistência depois de cancelar e os Drawings com estado desconhecido.
+- Motor: junta os fragmentos do Archicad (ADR-019); recortes com curvas deixam de ficar só no PDF. `scene_version` passa a 2.
+- Testado com 22 Layouts reais publicados pelo Archicad 30; um deles colocado no Affinity.
+- `run_in_affinity.py --pdf`: teste com um PDF do Archicad.

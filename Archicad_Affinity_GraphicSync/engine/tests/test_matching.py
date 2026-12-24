@@ -8,7 +8,8 @@ from tests.samples import DOOR, HATCH, WALL, label, sheet
 
 
 def objects(*content):
-    return read_scene(sheet("\n".join(content)))["objects"]
+    # Sem juntar fragmentos: aqui testa-se a correspondência, objeto a objeto.
+    return read_scene(sheet("\n".join(content)), merge=False)["objects"]
 
 
 def match(old, new):

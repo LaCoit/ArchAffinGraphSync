@@ -13,8 +13,9 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as c
 
 from . import GraphicSyncError, clipping
+from .merging import merge_fragments
 
-SCENE_VERSION = "1"
+SCENE_VERSION = "2"
 MM = 25.4 / 72
 DIGITS = 3
 MAX_FORM_DEPTH = 32
@@ -226,8 +227,10 @@ class PageReader:
         return clips
 
     def clip_is_noop(self, clip, item):
-        if not clip or not is_axis_rect(clip):
+        if not clip:
             return False
+        if not is_axis_rect(clip):
+            return clipping.contains_box(clip, item["bounds"])
         x0, y0, x1, y1 = bounds_of(clip)
         bx0, by0, bx1, by1 = item["bounds"]
         page = (0, 0, self.width, self.height)
@@ -363,13 +366,15 @@ def open_pdf(data):
     return document
 
 
-def read_scene(data):
-    """Bytes de um PDF de uma página -> cena normalizada."""
+def read_scene(data, merge=True):
+    """Bytes de um PDF de uma página -> cena normalizada. merge=False deixa os fragmentos separados."""
     document = open_pdf(data)
     try:
         scene = PageReader(document, document[0]).read()
     finally:
         document.close()
+    if merge:
+        scene["objects"] = merge_fragments(scene["objects"])
     for z, item in enumerate(scene["objects"]):
         item["z"] = z
     return scene

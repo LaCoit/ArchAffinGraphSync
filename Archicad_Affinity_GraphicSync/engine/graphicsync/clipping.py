@@ -3,7 +3,43 @@
 Cobre os casos comuns em plantas: linhas de trama cortadas por um polígono e
 polígonos cheios cortados por um contorno convexo. O resto mantém o recorte.
 """
+import math
+
 EPS = 1e-9
+CURVE_TOLERANCE = 0.01  # mm; abaixo do que se distingue numa impressão
+
+
+def flatten(commands):
+    """Troca as curvas por retas curtas, com erro máximo de CURVE_TOLERANCE."""
+    result, last = [], (0.0, 0.0)
+    for cmd in commands:
+        if cmd[0] == "C":
+            p = [last, *zip(cmd[1::2], cmd[2::2])]
+            bend = max(abs(p[i][k] - 2 * p[i + 1][k] + p[i + 2][k]) for i in (0, 1) for k in (0, 1))
+            steps = max(1, min(64, math.ceil(math.sqrt(1.06 * bend / CURVE_TOLERANCE))))
+            for step in range(1, steps + 1):
+                t = step / steps
+                weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3)
+                result.append(["L", *(sum(w * q[k] for w, q in zip(weights, p)) for k in (0, 1))])
+        else:
+            result.append(cmd)
+        if cmd[0] != "Z":
+            last = tuple(cmd[-2:])
+    return result
+
+
+def contains_box(commands, box):
+    """True se o recorte for um contorno convexo que contém a caixa inteira."""
+    rings = polygons(commands)
+    if rings is None or len(rings) != 1:
+        return False
+    ring = clean_ring(rings[0][0])
+    if len(ring) < 3 or not is_convex(ring):
+        return False
+    x0, y0, x1, y1 = box
+    sides = [cross(a, b, corner) for a, b in zip(ring, ring[1:] + ring[:1])
+             for corner in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    return all(s >= 0 for s in sides) or all(s <= 0 for s in sides)
 
 
 def polygons(commands):
@@ -94,7 +130,7 @@ def clip_polygon(subject, ring):
 
 def resolve(commands, clips, filled, stroked, dashed):
     """Novos comandos já recortados; [] se nada fica visível; None se não for possível."""
-    subject = polygons(commands)
+    subject = polygons(flatten(commands))
     rings = [polygons(clip) for clip in clips]
     if any(clip == [] for clip in clips):
         return []

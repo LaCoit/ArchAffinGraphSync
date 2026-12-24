@@ -30,11 +30,13 @@ Exemplo: `Layout — Planta Técnica` e `Layout — Planta Humanizada` são duas
 
 | Parte | Estado |
 |---|---|
-| Motor (`engine/`) | Funciona; testado em Windows e Linux, só com PDFs sintéticos |
-| Script do Affinity (`affinity/`) | Funciona no Affinity 3.3.4 real, em Linux/Wine; por testar em Windows |
-| Add-On (`addon/`) | Compila; **nunca foi aberto no Archicad**. Precisa de registo gratuito na Graphisoft |
+| Motor (`engine/`) | Funciona; testado em Windows e Linux, e com PDFs reais do Archicad 30 |
+| Script do Affinity (`affinity/`) | Funciona no Affinity 3.3.4 real, em Linux/Wine, com uma planta A3 real; por testar em Windows |
+| Add-On (`addon/`) | Testado no Archicad 30 em modo DEMO (Linux/Wine): menu, Layouts e Drawings. **Gravar o PDF está por testar**: exige registo na Graphisoft |
 
 Ainda não foi usado num projeto real. Começar com cópias.
+
+Ficam só no PDF: imagens (logótipos), tramas gravadas como padrão PDF e textos cortados pela margem. O motor avisa quantos são.
 
 ## Começar
 

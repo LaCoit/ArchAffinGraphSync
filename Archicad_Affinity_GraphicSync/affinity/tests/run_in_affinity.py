@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -121,7 +122,8 @@ def image_difference(data, jpeg):
     from PIL import Image, ImageFilter
     shot = Image.open(io.BytesIO(jpeg)).convert("L")
     page = pdfium.PdfDocument(data)[0]
-    reference = page.render(scale=shot.width / page.get_width()).to_pil().convert("L").resize(shot.size)
+    # O PDFium desenha as linhas finas com pelo menos 1 px: desenhar maior e reduzir dá a espessura real.
+    reference = page.render(scale=4 * shot.width / page.get_width()).to_pil().convert("L").resize(shot.size, Image.BOX)
     a, b = shot.filter(ImageFilter.GaussianBlur(1.2)), reference.filter(ImageFilter.GaussianBlur(1.2))
     return float((abs(np.asarray(a, dtype=int) - np.asarray(b, dtype=int)) > 60).mean())
 
@@ -321,15 +323,59 @@ def stress(session, count=3000):
     session.check(f"{count} objetos", empty, f"colocar {placed:.1f} s, verificar {time.time() - start:.1f} s")
 
 
+def real(session, pdf, revision):
+    """Layout publicado pelo Archicad: tempo, aspeto e atualização com um objeto movido à mão."""
+    s, check = session, session.check
+
+    def timed(action):
+        start = time.time()
+        return action(), time.time() - start
+
+    data = pdf.read_bytes()
+    page = NEW_DOCUMENT.replace("graphicsync-teste", "graphicsync-teste-real")
+    s.js(page.replace("width = 297", "width = 420").replace("height = 210", "height = 297"))
+    _, took = timed(lambda: (s.pdf.write_bytes(data), import_pdf(s.root, s.pdf)))
+    print(f"       motor: {took:.1f} s, {len(s.project.objects(s.layout))} objetos", flush=True)
+    _, took = timed(lambda: s.sync(place=[s.layout]))
+    print(f"       colocar: {took:.1f} s", flush=True)
+    for warning in s.warnings or []:
+        print(f"       aviso: {warning}")
+    plan, took = timed(s.plan)
+    check("Layout real colocado", plan["instances"] == [], f"verificar {took:.1f} s")
+    shot = s.image()
+    (s.root.parent / "affinity.jpg").write_bytes(shot)
+    check("aspeto do Layout real", (d := image_difference(data, shot)) < 0.02, f"{d:.2%} de píxeis diferentes")
+
+    if not revision:
+        return
+    texts = [o["source_object_id"] for o in s.project.objects(s.layout) if o["source_properties"]["type"] == "text"
+             and not planning.needs_fallback(o["source_properties"])]
+    s.js(f"""{NODE} doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, find('{texts[-1]}')), at(0, 5))); return 0;""")
+    s.pdf.write_bytes(revision.read_bytes())
+    import_pdf(s.root, s.pdf)
+    plan, took = timed(s.sync)
+    count = Counter(o["op"] for i in plan["instances"] for o in i["operations"])
+    check("atualização aplicada sem conflitos", not plan["conflicts"], f"{dict(count)}, {took:.1f} s")
+    check("nada fica por aplicar", s.plan()["instances"] == [])
+    shot = s.image()
+    (s.root.parent / "affinity-2.jpg").write_bytes(shot)
+    check("aspeto depois da atualização", (d := image_difference(s.pdf.read_bytes(), shot)) < 0.02, f"{d:.2%} de píxeis diferentes")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
     parser.add_argument("--only", choices=("cycle", "exchange", "stress"))
+    parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
+    parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    for name, test in (("cycle", run), ("exchange", lambda s: exchange(s, args.desktop)), ("stress", stress)):
+    tests = [("cycle", run), ("exchange", lambda s: exchange(s, args.desktop)), ("stress", stress)]
+    if args.pdf:
+        tests = [("real", lambda s: real(s, args.pdf, args.revision))]
+    for name, test in tests:
         if args.only not in (None, name):
             continue
         with tempfile.TemporaryDirectory(prefix="graphicsync-teste-", dir=args.desktop if name == "exchange" else None) as folder:
