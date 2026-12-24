@@ -4,6 +4,7 @@ Mede se a leitura perdeu geometria, cor ou ordem. O texto é redesenhado com
 Helvetica, por isso em PDFs reais só a parte sem texto é comparável.
 """
 import math
+import zlib
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as c
@@ -36,9 +37,22 @@ def build_pdf(content, width_pt, height_pt, resources=b"", extra=(), trailer=b""
     return bytes(out)
 
 
-def scene_to_pdf(scene, with_text=True):
+def image_streams(name, pixels, number):
+    """Objetos PDF de uma imagem RGBA: a cor e, à parte, a transparência."""
+    width, height, data = pixels
+    rgb = bytearray(width * height * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = data[0::4], data[1::4], data[2::4]
+    head = b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /BitsPerComponent 8 /Filter /FlateDecode" % (width, height)
+    colour, alpha = zlib.compress(bytes(rgb), 1), zlib.compress(data[3::4], 1)
+    return (b"%s /ColorSpace /DeviceRGB /SMask %d 0 R /Length %d >>\nstream\n%s\nendstream"
+            % (head, number + 1, len(colour), colour),
+            b"%s /ColorSpace /DeviceGray /Length %d >>\nstream\n%s\nendstream" % (head, len(alpha), alpha))
+
+
+def scene_to_pdf(scene, with_text=True, with_images=False):
     height = scene["page"]["height_mm"]
     states, out = {}, []
+    images, extra = {}, []
 
     def point(x, y):
         return f"{x * PT:.4f} {(height - y) * PT:.4f}"
@@ -57,6 +71,13 @@ def scene_to_pdf(scene, with_text=True):
         return " ".join(f"{v / 255:.4f}" for v in rgba[:3]) + f" {operator}"
 
     for item in scene["objects"]:
+        if item["type"] == "image" and with_images and "unsupported" not in item:
+            name = item["fill"]["image"]
+            if name not in images:
+                images[name] = 5 + len(extra)
+                extra += image_streams(name, scene["images"][name], images[name])
+            x0, y0, x1, y1 = item["fill"]["box"]
+            out.append(f"q {(x1 - x0) * PT:.4f} 0 0 {(y1 - y0) * PT:.4f} {point(x0, y1)} cm /I{images[name]} Do Q")
         if item["type"] == "text" and not with_text or item["type"] not in ("path", "text"):
             continue
         fill, stroke = item["fill"], item["stroke"]
@@ -87,7 +108,8 @@ def scene_to_pdf(scene, with_text=True):
         out.append("Q")
     resources = b"/ExtGState << %s >>" % b" ".join(
         f"/{n} << /ca {a[0] / 255:.4f} /CA {a[1] / 255:.4f} >>".encode() for a, n in states.items())
-    return build_pdf("\n".join(out).encode("latin-1"), scene["page"]["width_mm"] * PT, height * PT, resources)
+    resources += b" /XObject << %s >>" % b" ".join(b"/I%d %d 0 R" % (n, n) for n in images.values())
+    return build_pdf("\n".join(out).encode("latin-1"), scene["page"]["width_mm"] * PT, height * PT, resources, extra)
 
 
 def render(data, dpi=72, hide=()):
@@ -115,11 +137,12 @@ def hide_objects(page, kinds):
             c.FPDFPageObj_Destroy(obj)
 
 
-def difference(data, scene, dpi=72, with_text=False, threshold=48):
+def difference(data, scene, dpi=72, with_text=False, with_images=False, threshold=48):
     """Fração de píxeis visivelmente diferentes entre o PDF e a cena redesenhada."""
-    hide = [c.FPDF_PAGEOBJ_IMAGE, c.FPDF_PAGEOBJ_SHADING] + ([] if with_text else [c.FPDF_PAGEOBJ_TEXT])
+    hide = [] if with_images else [c.FPDF_PAGEOBJ_IMAGE, c.FPDF_PAGEOBJ_SHADING]
+    hide += [] if with_text else [c.FPDF_PAGEOBJ_TEXT]
     a = render(data, dpi, hide)
-    b = render(scene_to_pdf(scene, with_text), dpi)
+    b = render(scene_to_pdf(scene, with_text, with_images), dpi)
     if abs(a[0] - b[0]) > 1 or abs(a[1] - b[1]) > 1:
         return 1.0
     width, height = min(a[0], b[0]), min(a[1], b[1])

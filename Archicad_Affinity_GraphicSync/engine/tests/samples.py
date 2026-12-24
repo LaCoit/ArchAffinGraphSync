@@ -43,3 +43,18 @@ EXTRA = (
 
 def graphics(content, **kwargs):
     return sheet(content, GRAPHICS, EXTRA, **kwargs)
+
+
+def patterned(content):
+    """Página com /P1 (azulejo com as suas cores), /P2 (azulejo de uma cor) e um formulário com trama própria."""
+    tile = b"/PatternType 1 /TilingType 1 /BBox [-1 -1 9 9] /XStep 8 /YStep 8 /Resources << >>"
+    resources = (b"/ColorSpace << /Tint [/Pattern /DeviceRGB] >> /XObject << /Tiled 5 0 R >> "
+                 b"/Pattern << /P1 6 0 R /P2 7 0 R >>")
+    return sheet(content, resources, (
+        b"<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [1 0 0 1 5 5] "
+        b"/Resources << /Pattern << /P1 6 0 R >> >> /Length 43 >>\n"
+        b"stream\n/Pattern cs /P1 scn 10 10 60 40 re f       \nendstream",
+        b"<< /Type /Pattern /PaintType 1 %s /Matrix [0.9 0.1 -0.1 0.9 3 4] /Length 34 >>\n"
+        b"stream\n0 0.4 0 RG 1 w 0 0 m 8 8 l S       \nendstream" % tile,
+        b"<< /Type /Pattern /PaintType 2 %s /Length 34 >>\n"
+        b"stream\n1 w 0 8 m 8 0 l S                  \nendstream" % tile))

@@ -2,7 +2,7 @@
 
 Põe Layouts do Archicad num documento Affinity como objetos editáveis e atualiza só o que mudou. O que o utilizador desenhou, moveu, pintou ou apagou fica como está.
 
-**Estado:** testado no Affinity 3.3.4.5118 em Linux/Wine, com PDFs sintéticos. **Falta** testar em Windows e com PDFs do Archicad.
+**Estado:** testado no Affinity 3.3.4.5118 em Linux/Wine, com PDFs sintéticos e com uma planta A3 publicada pelo Archicad 30. **Falta** testar em Windows.
 
 ## Instalar (uma vez)
 
@@ -44,8 +44,9 @@ Os conflitos resolvem-se na linha de comandos: `engine/README.md`.
 
 ## Limites
 
-- Imagens, gradientes, tramas gravadas como padrão PDF, modos de fusão, máscaras e recortes complexos ficam só no PDF. Falta ver como o Archicad grava as suas tramas.
-- O resumo avisa do que faltou; o PDF em `exports/` pode ser colocado por baixo, à mão.
+- Fotografias, gradientes, máscaras e recortes complexos entram como imagem: podem mover-se e receber efeitos, mas não se editam por dentro.
+- Os modos de fusão ficam só no PDF. O resumo avisa; o PDF em `exports/` pode ser colocado por baixo, à mão.
+- As imagens estão na pasta `GraphicSync`: se o script não as puder abrir, nada é alterado.
 - Se o tipo de letra não estiver instalado, é usada a Arial e aparece um aviso.
 - 3000 objetos demoraram 11 s a colocar e 3 s a verificar, em Wine.
 

@@ -56,3 +56,6 @@
 
 ## ADR-019 — Juntar os fragmentos do Archicad
 **Estado:** aceite. Uma planta A3 real traz 60 a 93 mil caminhos, quase todos traços de décimas de milímetro. O motor junta os que são opacos, do mesmo estilo, seguidos na ordem de pintura e a menos de 0,3 mm uns dos outros (72 689 → 10 427 objetos). A imagem mantém-se e uma alteração só afeta o objeto desse sítio. Custo: no Affinity seleciona-se o conjunto, não cada traço.
+
+## ADR-020 — Tramas em linhas, o resto em imagem
+**Estado:** aceite; altera o âmbito do "só no PDF". O Archicad grava as tramas simbólicas como padrão PDF, que o PDFium só mostra em imagem. Antes de ler, o motor repete o azulejo no conteúdo da página (com `pikepdf`), e a trama passa a linhas editáveis. O que não tem equivalente (fotografias, gradientes, máscaras, texto cortado) entra como retângulo preenchido com um PNG, no seu lugar da ordem de pintura. O que está fora do recorte ou da folha ignora-se. Só os modos de fusão ficam no PDF, porque dependem do que está por baixo. Custo: mais uma dependência, com pacotes prontos para Windows.

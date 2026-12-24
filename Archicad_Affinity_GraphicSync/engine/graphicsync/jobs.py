@@ -146,7 +146,7 @@ def accept_layout(project, info, data):
         warnings.append(f"{ambiguous} objetos com correspondência ambígua não serão atualizados")
     unconverted = sum(bool(needs_fallback(o)) for o in scene["objects"])
     if unconverted:
-        warnings.append(f"{unconverted} objetos só existem no PDF (imagens, padrões, máscaras ou transparências)")
+        warnings.append(f"{unconverted} objetos só existem no PDF (modos de fusão)")
 
     if layout is None:
         layout = {"source_layout_guid": guid}
@@ -164,6 +164,7 @@ def accept_layout(project, info, data):
 
     # O manifesto é o último a mudar: se algo falhar antes, repetir o job corrige.
     write_atomic(project.root / output, data)
+    project.save_images(guid, scene["images"])
     project.save_revisions(guid, {o["source_hash"]: o["source_properties"] for o in rows})
     project.save()
     return True, warnings
@@ -171,9 +172,9 @@ def accept_layout(project, info, data):
 
 def needs_fallback(item):
     """Razões pelas quais o objeto não pode ser recriado como nó nativo."""
-    if item["type"] not in ("path", "text"):
-        return [item.get("reason", item["type"])]
-    return item.get("unsupported", [])
+    if "unsupported" not in item and item["type"] in ("path", "text", "image"):
+        return []
+    return item.get("unsupported") or [item.get("reason", item["type"])]
 
 
 def match_rows(guid, previous, items, revision):
@@ -220,11 +221,13 @@ def accept_ambiguous(project, guid):
         raise GraphicSyncError("output_changed", "O PDF aceite foi alterado; publique de novo o Layout.")
     for item in pending:
         item["status"] = "removed"
-    rows, ambiguous = match_rows(guid, project.objects(guid), read_scene(data)["objects"], layout["source_revision"])
+    scene = read_scene(data)
+    rows, ambiguous = match_rows(guid, project.objects(guid), scene["objects"], layout["source_revision"])
     if ambiguous:
         raise GraphicSyncError("still_ambiguous", "A resolução não foi possível.")
     project.manifest["objects"] = [
         o for o in project.manifest["objects"] if o["source_layout_guid"] != guid] + rows
+    project.save_images(guid, scene["images"])
     project.save_revisions(guid, {o["source_hash"]: o["source_properties"] for o in rows})
     project.save()
     return len(pending)

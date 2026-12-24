@@ -297,6 +297,29 @@ class PlanTests(SyncCase):
         planning.reset_override(self.project, instance, text)
         self.assertEqual(self.sync()["instances"][0]["operations"][0]["set"], {"text.content": "Cozinha"})
 
+    def test_images_are_stored_once_and_forgotten_when_unused(self):
+        picture = "q 100 0 0 50 200 200 cm /Img Do Q"
+        first = samples.graphics(f"{samples.WALL} {picture}")
+        self.place(first)
+        folder = self.root / self.project.images_directory(LAYOUT)
+        (stored,) = folder.glob("*.png")
+        self.assertEqual(stored.read_bytes()[:4], b"\x89PNG")
+        self.assertEqual(self.project.layout(LAYOUT)["representation"], "editable_vector")
+        picture_id = self.find("image")
+
+        self.publish(first.replace(b"\xff\x00\x00\x00\xff\x00", b"\x00\x00\xff\xff\xff\x00"))
+        self.assertEqual(len(list(folder.glob("*.png"))), 2)  # a aplicada ainda faz falta
+        plan = self.sync()
+        (entry,) = plan["instances"]
+        (operation,) = entry["operations"]
+        self.assertEqual((operation["op"], operation["object_id"]), ("update", picture_id))
+        self.assertTrue((self.root / entry["images"] / operation["set"]["fill"]["image"]).is_file())
+
+        self.publish(samples.graphics(samples.WALL))
+        self.sync()
+        self.publish(samples.graphics(samples.DOOR))
+        self.assertEqual(list(folder.glob("*.png")), [])
+
     def test_local_delete_is_kept_until_restored(self):
         instance, text = self.place(), self.find("text")
         objects = self.document.instances[instance]["objects"]

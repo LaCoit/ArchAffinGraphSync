@@ -1,6 +1,6 @@
 # Motor — Graphic Sync
 
-Lê os PDFs dos Layouts, reconhece cada objeto entre versões e calcula o que mudar no Affinity. Python 3.11+ e PDFium.
+Lê os PDFs dos Layouts, reconhece cada objeto entre versões e calcula o que mudar no Affinity. Python 3.11+, PDFium e pikepdf.
 
 ## Windows
 
@@ -27,7 +27,7 @@ Arrastar a pasta `GraphicSync` do projeto para `iniciar.bat`. A primeira vez ins
 ## O que fica na pasta do projeto
 
 - `graphicsync.manifest.json`: estado aceite. Não editar.
-- `exports/`: último PDF aceite de cada Layout.
+- `exports/`: último PDF aceite de cada Layout e, em `exports/images/`, as imagens que o script põe no documento.
 - `.graphicsync/backups/`: últimas 30 versões do manifesto; em `affinity/`, as últimas 10 de cada documento, tal como estava **guardado** antes de cada plano com alterações.
 - `.staging/`: publicações por tratar. As recusadas ficam lá com `job.failed.json`.
 

@@ -5,7 +5,7 @@ Ponte de sincronização 2D manual Archicad 30 → Affinity: Layouts publicados 
 - Ler primeiro `Archicad_Affinity_GraphicSync/AGENT_GUIDE.md` (regras do projeto e o que exige autorização).
 - Schema, exemplo, contrato e docs mudam em conjunto, com entrada no `CHANGELOG.md`.
 - Validar manifesto: `python3 tools/validate_manifest.py [ficheiro]` (a partir da pasta do dossier).
-- Testes: em `engine/`, `python -m unittest discover -s tests -t .` (precisa de `pypdfium2`); `node --test affinity/tests/pure.test.js`; com o Affinity aberto, `affinity/tests/run_in_affinity.py`.
+- Testes: em `engine/`, `python -m unittest discover -s tests -t .` (precisa de `pypdfium2` e `pikepdf`); `node --test affinity/tests/pure.test.js`; com o Affinity aberto, `affinity/tests/run_in_affinity.py`.
 - O alvo é Windows, mas Affinity e Archicad 30 (licença EDU) também estão neste PC em Wine e servem para testar. No Archicad usar só cópias de projetos; o Add-On sem registo só carrega com `-DEMO`, que não grava PDFs.
 - Distinguir sempre FACT (documentado) de TESTED (provado na versão exata).
 

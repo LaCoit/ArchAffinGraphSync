@@ -36,7 +36,7 @@ Exemplo: `Layout — Planta Técnica` e `Layout — Planta Humanizada` são duas
 
 Ainda não foi usado num projeto real. Começar com cópias.
 
-Ficam só no PDF: imagens (logótipos), tramas gravadas como padrão PDF e textos cortados pela margem. O motor avisa quantos são.
+Fotografias, logótipos e gradientes entram como imagem. Só os modos de fusão ficam no PDF; o motor avisa quantos são.
 
 ## Começar
 

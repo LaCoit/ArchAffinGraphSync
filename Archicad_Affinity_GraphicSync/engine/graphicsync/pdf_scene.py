@@ -14,8 +14,10 @@ import pypdfium2.raw as c
 
 from . import GraphicSyncError, clipping
 from .merging import merge_fragments
+from .patterns import prepare
+from .raster import rasterise
 
-SCENE_VERSION = "2"
+SCENE_VERSION = "3"
 MM = 25.4 / 72
 DIGITS = 3
 MAX_FORM_DEPTH = 32
@@ -115,8 +117,9 @@ def is_axis_rect(commands):
 
 
 class PageReader:
-    def __init__(self, document, page):
-        self.document, self.page = document, page
+    def __init__(self, document, page, blending=False):
+        self.document, self.page, self.blending = document, page, blending
+        self.handles = {}  # objetos sem equivalente editável: posição na lista -> objeto PDFium
         self.textpage = page.get_textpage()
         self.objects, self.warnings = [], []
         self.matrix, self.width, self.height = page_matrix(page)
@@ -127,12 +130,34 @@ class PageReader:
             self.visit(c.FPDFPage_GetObject(page, i), self.matrix, [], 0)
         if c.FPDFPage_GetAnnotCount(page):
             self.warnings.append("A página tem anotações PDF, que não são sincronizadas.")
+        images = self.replace_with_images()
         return {
             "scene_version": SCENE_VERSION,
             "page": {"width_mm": num(self.width), "height_mm": num(self.height)},
             "objects": self.objects,
             "warnings": self.warnings,
+            "images": images,
         }
+
+    def replace_with_images(self):
+        """O que não tem equivalente editável passa a imagem, no mesmo lugar da ordem de pintura."""
+        indexes = list(self.handles)
+        entries = [(self.objects[i], self.handles[i]) for i in indexes]
+        replaced, images = rasterise(self.page.raw, entries, self.visible_box)
+        for position, item in replaced.items():
+            self.objects[indexes[position]] = item
+        self.objects = [item for item in self.objects if item is not None]
+        return images
+
+    def visible_box(self, item):
+        """Caixa do objeto dentro da folha e dos recortes, ou None se não se vir nada."""
+        x0, y0, x1, y1 = item["bounds"]
+        for box in [(0, 0, self.width, self.height), *(bounds_of(clip) for clip in item.get("clip", []))]:
+            if box is None:
+                return None
+            x0, y0, x1, y1 = max(x0, box[0]), max(y0, box[1]), min(x1, box[2]), min(y1, box[3])
+        box = [num(x0), num(y0), num(x1), num(y1)]
+        return box if box[2] - box[0] > 0.01 and box[3] - box[1] > 0.01 else None
 
     def visit(self, obj, parent, clips, depth):
         kind = c.FPDFPageObj_GetType(obj)
@@ -165,6 +190,12 @@ class PageReader:
         clips = [clip for clip in clips if not self.clip_is_noop(clip, item)]
         if clips and not self.resolve_clips(item, clips):
             return
+        if item["type"] not in ("path", "text") or "unsupported" in item:
+            if self.visible_box(item) is None:
+                return
+            # Um modo de fusão depende do que está por baixo: em imagem ficaria errado.
+            if not (effects and self.blending):
+                self.handles[len(self.objects)] = obj
         self.objects.append(item)
 
     @staticmethod
@@ -367,10 +398,15 @@ def open_pdf(data):
 
 
 def read_scene(data, merge=True):
-    """Bytes de um PDF de uma página -> cena normalizada. merge=False deixa os fragmentos separados."""
+    """Bytes de um PDF de uma página -> cena normalizada. merge=False deixa os fragmentos separados.
+
+    `images` ({nome: (largura, altura, RGBA)}) acompanha a cena; os objetos só guardam o nome.
+    """
+    open_pdf(data).close()  # recusa já o que não for um PDF de uma página
+    data, blending = prepare(data)
     document = open_pdf(data)
     try:
-        scene = PageReader(document, document[0]).read()
+        scene = PageReader(document, document[0], blending).read()
     finally:
         document.close()
     if merge:

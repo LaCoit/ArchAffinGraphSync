@@ -12,12 +12,13 @@ const { AddChildNodesCommandBuilder, CompoundCommandBuilder, DocumentCommand, No
 const { BlendMode } = require('/common.js');
 const { Dialog, DialogResult } = require('/dialog.js');
 const { Document } = require('/document.js');
-const { FillDescriptor } = require('/fills.js');
+const { BitmapFill, FillDescriptor, RasterExtendType, RasterResamplerType } = require('/fills.js');
 const { Font, FontFamily } = require('/fonts.js');
 const { File, FileSystemApi } = require('/fs.js');
 const { CurveBuilder, PolyCurve, Transform } = require('/geometry.js');
 const { LineCap, LineJoin, LineStyle, LineStyleDescriptor, LineType } = require('/linestyle.js');
 const { ArtTextNodeDefinition, ContainerNodeDefinition, PolyCurveNodeDefinition } = require('/nodes.js');
+const { Bitmap } = require('/rasterobject.js');
 const { Selection, TextSelection } = require('/selections.js');
 const { StoryBuilder } = require('/storybuilder.js');
 const { FontWidth, GlyphAttDoubleType, StoryDelta } = require('/storydelta.js');
@@ -250,8 +251,11 @@ function readState(doc, containers = findContainers(doc)) {
 // --- construção de objetos ---------------------------------------------------------------
 
 class Factory {
-    constructor(doc) {
+    /** `images`: pasta das imagens do Layout que está a ser aplicado. */
+    constructor(doc, images = '') {
         this.doc = doc;
+        this.images = images;
+        this.bitmaps = new Map();
         this.scale = doc.dpi / 25.4;
         this.warnings = new Set();
         this.none = FillDescriptor.createNone();
@@ -262,8 +266,27 @@ class Factory {
     fill(source) {
         if (!source)
             return this.none;
+        if (source.image)
+            return this.picture(source);
         const [r, g, b, alpha] = source.rgba;
         return FillDescriptor.createSolid(Colour.createRGBA8({ r, g, b, alpha }), BlendMode.Normal);
+    }
+
+    /** Imagem como preenchimento: assim pode ser trocada no mesmo nó (createReplaceBitmap não o faz, TESTED no 3.3.4). */
+    picture({ image, box: [x0, y0, x1, y1] }) {
+        const path = join(this.images, image), k = this.scale;
+        if (!this.bitmaps.has(path)) {
+            try {
+                this.bitmaps.set(path, Bitmap.loadFromFile(path));
+            } catch (error) {
+                throw new Error(`não foi possível abrir a imagem ${path} (${error.message || error})`);
+            }
+        }
+        const fill = BitmapFill.create(this.bitmaps.get(path), RasterExtendType.Zero, RasterResamplerType.Bicubic, false);
+        // A imagem ocupa de -1 a 1 nos dois eixos (TESTED no 3.3.4).
+        const place = Transform.createTranslate((x0 + x1) / 2 * k, (y0 + y1) / 2 * k)
+            .multiply(Transform.createScale((x1 - x0) / 2 * k, (y1 - y0) / 2 * k));
+        return FillDescriptor.create(fill, true, place, BlendMode.Normal, false);
     }
 
     line(stroke) {
@@ -338,7 +361,7 @@ class Factory {
     }
 
     definition(source) {
-        if (source.type === 'path')
+        if (source.type !== 'text')
             return PolyCurveNodeDefinition.create(this.curves(source.commands), this.fill(source.fill),
                 source.stroke ? this.fill(source.stroke) : this.none, this.line(source.stroke), this.none);
         const story = StoryBuilder.create().setToArtisticTextDefaultStyle(this.doc.dpi, this.doc.format);
@@ -474,7 +497,7 @@ function applyInstance(factory, plan, entry, containers) {
         const winding = [];
         created.forEach((operation, i) => {
             nodes.set(operation.object_id, { node: added[i] });
-            if (operation.source.type === 'path')
+            if (operation.source.type !== 'text')
                 winding.push(...windingCommands(doc, added[i], operation.source.fill));
         });
         executeAll(doc, winding);
@@ -521,14 +544,16 @@ function finishUndo(doc) {
     return true;
 }
 
-/** Aplica o plano todo ou nada. Devolve avisos. */
-function applyPlan(doc, plan) {
+/** Aplica o plano todo ou nada. `project` é a pasta do projeto vista do Affinity. Devolve avisos. */
+function applyPlan(doc, plan, project = plan.project_directory) {
     if (plan.document_uuid !== doc.persistentUuid)
         throw new Error('o plano é de outro documento');
     const position = doc.history.position, factory = new Factory(doc), containers = findContainers(doc);
     try {
-        for (const entry of plan.instances)
+        for (const entry of plan.instances) {
+            factory.images = join(project, entry.images.replace(/\//g, '\\'));
             applyInstance(factory, plan, entry, containers);
+        }
     } catch (error) {
         doc.history.position = position;
         throw error;
@@ -680,7 +705,7 @@ function synchronise(doc, project, place) {
         return ['Não há nada para atualizar.', ...summary];
     if (!Application.confirm([...summary, '', 'Aplicar?'].join('\n'), 'Graphic Sync'))
         return null;
-    const warnings = applyPlan(doc, plan);
+    const warnings = applyPlan(doc, plan, project);
     try {
         askOk(project, { action: 'confirm', state: readState(doc) });
     } catch (error) {

@@ -2,6 +2,7 @@
 
     graphicsync.manifest.json     estado aceite
     exports/<layout>.pdf          PDF aceite, em caminho estável (pode ser ligado no Affinity)
+    exports/images/<layout>/      imagens do Layout, que o script põe no documento
     .graphicsync/objects/         conteúdo de cada objeto por hash, para saber o que mudou
     .graphicsync/plans/ jobs/ backups/
 """
@@ -16,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import GraphicSyncError
+from .raster import png
 from .validation import validate
 
 SCHEMA_VERSION = "0.5"
@@ -206,5 +208,21 @@ class Project:
         for instance in self.manifest["instances"]:
             if instance["source_layout_guid"] == guid:
                 needed |= {a["source_hash"] for a in instance.get("applied_objects", [])}
-        merged = {**self.revisions(guid), **items}
-        write_json(self._revisions_path(guid), {k: v for k, v in merged.items() if k in needed})
+        merged = {k: v for k, v in {**self.revisions(guid), **items}.items() if k in needed}
+        write_json(self._revisions_path(guid), merged)
+        used = {(v.get("fill") or {}).get("image") for v in merged.values()}
+        for path in (self.root / self.images_directory(guid)).glob("*.png"):
+            if path.name not in used:
+                path.unlink()
+
+    # --- imagens -----------------------------------------------------------------
+
+    def images_directory(self, guid):
+        return f"exports/images/{safe_name(guid)}"
+
+    def save_images(self, guid, images):
+        """O nome vem do conteúdo: uma imagem que já existe não precisa de ser escrita."""
+        for name, pixels in images.items():
+            path = self.root / self.images_directory(guid) / name
+            if not path.exists():
+                write_atomic(path, png(*pixels))

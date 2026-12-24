@@ -42,6 +42,8 @@ FIRST = [samples.HATCH, samples.WALL, samples.DOOR, samples.label("Cozinha"), SH
 class Session:
     def __init__(self, folder):
         self.affinity, self.root = Affinity(), Path(folder) / "GraphicSync"
+        desktop = self.js("return Application.userDesktopPath;")
+        self.windows = f"{desktop}\\{self.root.parent.name}\\{self.root.name}"  # a mesma pasta, vista do Affinity
         self.root.mkdir()
         self.pdf = Path(folder) / "Planta.pdf"
         self.failures = 0
@@ -76,7 +78,7 @@ class Session:
         return planning.make_plan(self.project, self.state(), **kwargs)
 
     def apply(self, plan):
-        return self.js(f"return G.applyPlan(Document.current, {json.dumps(plan)});")
+        return self.js(f"return G.applyPlan(Document.current, {json.dumps(plan)}, {json.dumps(self.windows)});")
 
     def sync(self, **kwargs):
         plan = self.plan(**kwargs)
@@ -276,17 +278,16 @@ G.main();
 return messages;"""
 
 
-def exchange(session, desktop):
+def exchange(session):
     """O script inteiro, com o motor a correr ao lado. Só as janelas são simuladas."""
     s, check = session, session.check
     s.js(NEW_DOCUMENT)
     s.publish(*FIRST)
-    windows = s.js("return Application.userDesktopPath;") + "\\" + str(s.root.relative_to(desktop)).replace("/", "\\")
     engine = subprocess.Popen([sys.executable, "-B", "-m", "graphicsync.cli", "run", str(s.root)],
                               cwd=HERE.parents[1] / "engine", stdout=subprocess.DEVNULL)
 
     def user(choice, *answers):
-        return s.js(f"const CHOICE = {json.dumps(choice)}, ANSWERS = {json.dumps(answers)}, PROJECT = {json.dumps(windows)};{USER}")
+        return s.js(f"const CHOICE = {json.dumps(choice)}, ANSWERS = {json.dumps(answers)}, PROJECT = {json.dumps(s.windows)};{USER}")
 
     try:
         said = user("Colocar")
@@ -309,6 +310,41 @@ def exchange(session, desktop):
     finally:
         engine.terminate()
         engine.wait()
+
+
+def pictures(session):
+    """Imagem e gradiente: aspeto, troca no mesmo nó e posição do utilizador mantida."""
+    s, check = session, session.check
+    s.js(NEW_DOCUMENT)
+    parts = [samples.HATCH, "q 160 0 0 80 420 300 cm /Img Do Q", samples.WALL, "q 420 100 160 100 re W n 1 0 0 1 420 0 cm /S1 sh Q",
+             "/Pattern cs /P1 scn 620 100 150 100 re f"]
+
+    def publish(*extra, image=None):
+        data = samples.graphics("\n".join([*parts, *extra]))
+        if image:
+            data = data.replace(b"\xff\x00\x00\x00\xff\x00", image)
+        s.pdf.write_bytes(data)
+        import_pdf(s.root, s.pdf)
+        return data
+
+    data = publish()
+    s.sync(place=[s.layout])
+    shot = s.image()
+    check("imagem, gradiente e trama iguais ao PDF", (d := image_difference(data, shot)) < 0.01, f"{d:.2%} de píxeis diferentes")
+    picture = next(o["source_object_id"] for o in s.project.objects(s.layout) if o["object_type"] == "image")
+    s.js(NODE + f"doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, find('{picture}')), at(0, 30)));")
+    publish(image=b"\x00\x00\xff\xff\xff\x00")
+    plan = s.sync()
+    operations = [o for i in plan["instances"] for o in i["operations"]]
+    box = s.js(NODE + f"const b = find('{picture}').spreadBaseBox, k = doc.dpi / 25.4; return [b.x / k, b.y / k];")
+    check("imagem trocada no mesmo objeto, onde o utilizador a pôs", [(o["op"], o["object_id"]) for o in operations] == [("update", picture)]
+          and abs(box[1] - ((595.276 - 380) / 72 * 25.4 + 30)) < 0.2 and s.plan()["instances"] == [], str([round(v, 1) for v in box]))
+    from PIL import Image
+    import io
+    image = Image.open(io.BytesIO(s.image())).convert("RGB")
+    k = image.width / 297
+    left = image.getpixel((round((box[0] + 5) * k), round((box[1] + 14) * k)))
+    check("a imagem nova é a que se vê", left[2] > 200 and left[0] < 60, str(left))
 
 
 def stress(session, count=3000):
@@ -365,20 +401,20 @@ def real(session, pdf, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "exchange", "stress"))
+    parser.add_argument("--only", choices=("cycle", "exchange", "pictures", "stress"))
     parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
     parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    tests = [("cycle", run), ("exchange", lambda s: exchange(s, args.desktop)), ("stress", stress)]
+    tests = [("cycle", run), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
     if args.pdf:
         tests = [("real", lambda s: real(s, args.pdf, args.revision))]
     for name, test in tests:
         if args.only not in (None, name):
             continue
-        with tempfile.TemporaryDirectory(prefix="graphicsync-teste-", dir=args.desktop if name == "exchange" else None) as folder:
+        with tempfile.TemporaryDirectory(prefix="graphicsync-teste-", dir=args.desktop) as folder:
             session = Session(folder)
             session.js(CLOSE_TESTS)
             try:

@@ -32,11 +32,13 @@ Propriedades: `text.content`, `font`, `fill`, `stroke`, `geometry`, `transform`,
 
 ## Plano
 
-`sync_id`, `document_uuid`, `project_directory`, `conflicts[]`, `warnings[]`, `instances[]`. Cada instância: `action` (`create`/`update`), `base_sync_id` e `base_object_ids` (o script recusa se o documento já não estiver assim), `order` (ordem nova ou `null`) e `operations[]`:
+`sync_id`, `document_uuid`, `project_directory`, `conflicts[]`, `warnings[]`, `instances[]`. Cada instância: `action` (`create`/`update`), `base_sync_id` e `base_object_ids` (o script recusa se o documento já não estiver assim), `order` (ordem nova ou `null`), `images` (pasta das imagens, relativa ao projeto) e `operations[]`:
 
 - `create`: `object_id`, `hash`, `source` (conteúdo) e `after` (vizinho de baixo).
 - `update`: `object_id`, `hash`, `set` (propriedades da origem), `reset` (locais a desfazer), `previous_geometry`, `current_geometry`.
 - `delete`: `object_id`.
+
+Um `source` ou `set` com `fill.image` é um retângulo preenchido com o PNG desse nome; `fill.box` é a caixa que ele ocupa.
 
 Coordenadas em milímetros, origem no canto superior esquerdo, y para baixo.
 

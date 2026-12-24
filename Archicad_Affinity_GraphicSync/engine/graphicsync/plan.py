@@ -27,7 +27,7 @@ OVERRIDE_TYPES = {
 
 def source_properties(item):
     """Divide o conteúdo de um objeto nas propriedades que podem ser alteradas em separado."""
-    if item["type"] == "path":
+    if item["type"] in ("path", "image"):
         return {"geometry": {"commands": item["commands"]}, "fill": item["fill"], "stroke": item["stroke"]}
     if item["type"] == "text":
         return {
@@ -295,6 +295,7 @@ def plan_instance(project, instance, scanned, plan):
         "action": "update", "destination_instance_id": instance_id, "source_layout_guid": guid,
         "name": name, "source_hash": layout["source_hash"], "base_sync_id": scanned.get("last_sync_id"),
         "base_object_ids": ids, "operations": operations, "order": order,
+        "images": project.images_directory(guid),
     }
 
 
@@ -381,6 +382,7 @@ def plan_new_instance(project, guid, warn):
         "action": "create", "destination_instance_id": f"inst-{uuid.uuid4().hex[:16]}", "source_layout_guid": guid,
         "name": layout["source_layout_name"], "source_hash": layout["source_hash"], "base_sync_id": None,
         "base_object_ids": [], "operations": operations, "order": None,
+        "images": project.images_directory(guid),
         "page": {"width_mm": layout["page_width_mm"], "height_mm": layout["page_height_mm"]},
     }
 

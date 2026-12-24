@@ -7,7 +7,7 @@ name = "graphicsync"
 version = "0.6.0"
 description = "Motor do Graphic Sync: PDF de Layouts Archicad para planos de sincronização Affinity"
 requires-python = ">=3.11"
-dependencies = ["pypdfium2>=5.0,<6"]
+dependencies = ["pypdfium2>=5.0,<6", "pikepdf>=9.4,<11"]
 
 [project.scripts]
 graphicsync = "graphicsync.cli:main"

@@ -1,9 +1,11 @@
 import unittest
+from unittest import mock
 
 from graphicsync import GraphicSyncError
-from graphicsync.pdf_scene import object_hash, read_scene, scene_hash
+from graphicsync.pdf_scene import MM, object_hash, read_scene, scene_hash
+from graphicsync.raster import png
 from graphicsync.visual import difference
-from tests.samples import DOOR, HATCH, WALL, graphics, label, plan, sheet
+from tests.samples import DOOR, HATCH, WALL, graphics, label, patterned, plan, sheet
 
 
 def types(scene):
@@ -63,13 +65,45 @@ class SceneTest(unittest.TestCase):
         scene = read_scene(graphics(f"/Multiply gs {HATCH}"))
         self.assertEqual(scene["objects"][0]["unsupported"], ["blend_or_mask"])
 
-    def test_pattern_shading_and_image_are_not_silently_lost(self):
-        scene = read_scene(graphics("/Pattern cs /P1 scn 10 10 90 90 re f"))
-        self.assertEqual(scene["objects"][0]["unsupported"], ["fill_pattern"])
-        scene = read_scene(graphics("q 0 0 100 100 re W n /S1 sh Q"))
-        self.assertEqual(types(scene), ["unsupported"])
-        scene = read_scene(graphics("q 100 0 0 50 200 200 cm /Img Do Q"))
-        self.assertEqual(scene["objects"][0]["pixels"], [2, 1])
+    def test_pattern_becomes_lines(self):
+        for name, content in {
+            "simples": "/Pattern cs /P1 scn 10 10 90 90 re f",
+            "matriz e contorno côncavo":
+                "q 0.8 0.3 -0.3 0.8 200 50 cm /Pattern cs /P1 scn 0 0 m 300 0 l 300 200 l 150 60 l 0 200 l h f Q",
+            "traço por cima": "/Pattern cs /P1 scn 1 0 0 RG 3 w 100 100 200 80 re B",
+            "uma cor": "/Tint cs 0.2 0.4 0.9 /P2 scn 50 50 200 100 re f",
+            "dentro de um formulário": "q 2 0 0 2 100 100 cm /Tiled Do Q",
+        }.items():
+            with self.subTest(name):
+                data = patterned(content)
+                scene = read_scene(data)
+                self.assertEqual(set(types(scene)), {"path"})
+                self.assertFalse(any("unsupported" in o for o in scene["objects"]))
+                self.assertLess(difference(data, scene, dpi=288), 0.008)  # a 72 dpi o PDFium arredonda o azulejo
+
+    def test_huge_pattern_becomes_an_image(self):
+        with mock.patch("graphicsync.patterns.MAX_TILES", 10):
+            scene = read_scene(graphics("/Pattern cs /P1 scn 10 10 90 90 re f"))
+        self.assertEqual(types(scene), ["image"])
+
+    def test_images_and_gradients_keep_their_place_and_look(self):
+        content = (f"{HATCH} q 100 0 0 50 200 200 cm /Img Do Q {WALL} "
+                   "q 400 100 100 100 re W n 1 0 0 1 400 0 cm /S1 sh Q")
+        data = graphics(content)
+        scene = read_scene(data)
+        self.assertEqual(types(scene), ["path", "image", "path", "image"])
+        image, gradient = scene["objects"][1], scene["objects"][3]
+        self.assertEqual([round(v / MM) for v in image["bounds"]], [200, 345, 300, 395])
+        width, height, pixels = scene["images"][image["fill"]["image"]]
+        self.assertEqual(list(pixels[:4]), [255, 0, 0, 255])
+        self.assertEqual([round(v / MM) for v in gradient["fill"]["box"]], [400, 395, 500, 495])
+        self.assertLess(difference(data, scene, with_images=True), 0.004)
+        self.assertEqual(scene_hash(scene), scene_hash(read_scene(data)))
+        self.assertEqual(png(width, height, pixels)[:8], b"\x89PNG\r\n\x1a\n")
+
+    def test_what_nobody_can_see_is_left_out(self):
+        hidden = read_scene(sheet(f"q 150 120 20 60 re W n {label('Fora', x=400)} Q"))
+        self.assertEqual(hidden["objects"], [])
 
     def test_clip_only_kept_when_it_cuts(self):
         inside = read_scene(sheet(f"q 0 0 800 500 re W n {HATCH} Q"))
@@ -80,7 +114,8 @@ class SceneTest(unittest.TestCase):
         outside = read_scene(sheet(f"q 700 500 50 50 re W n {HATCH} Q"))
         self.assertEqual(outside["objects"], [])
         text = read_scene(sheet(f"q 150 120 20 60 re W n {label('Cortado')} Q"))["objects"][0]
-        self.assertEqual((len(text["clip"]), text["unsupported"]), (1, ["clip"]))
+        self.assertEqual(text["type"], "image")
+        self.assertLessEqual(text["bounds"][2] - text["bounds"][0], 20 * MM + 0.01)
 
     def test_hatch_lines_are_cut_by_concave_outline(self):
         outline = "100 100 m 400 100 l 400 200 l 250 200 l 250 400 l 100 400 l h W n"
