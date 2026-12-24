@@ -13,7 +13,7 @@ from . import GraphicSyncError
 from .jobs import PROTOCOL, process_job
 from .pdf_scene import read_scene
 from .plan import confirm_plan, make_plan
-from .store import Project, now, read_json, safe_name, write_json
+from .store import Project, backup_path, read_json, safe_name, stamped, write_json
 
 KEEP_DOCUMENT_BACKUPS = 10
 FAILED = "job.failed.json"
@@ -90,10 +90,9 @@ def backup_document(project, path):
         return "não foi possível fazer cópia de segurança do documento Affinity"
     folder = project.internal / "backups" / "affinity"
     folder.mkdir(parents=True, exist_ok=True)
-    stamp = now().replace(":", "").replace("-", "")
     prefix = safe_name(str(source))
-    shutil.copy2(source, folder / f"{prefix}-{stamp}{source.suffix}")
-    for old in sorted(folder.glob(f"{prefix}-*"))[:-KEEP_DOCUMENT_BACKUPS]:
+    shutil.copy2(source, backup_path(folder, prefix, source.suffix))
+    for old in stamped(folder, prefix)[:-KEEP_DOCUMENT_BACKUPS]:
         old.unlink()
     return None
 

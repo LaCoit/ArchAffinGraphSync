@@ -11,18 +11,45 @@ import json
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import GraphicSyncError
 from .validation import validate
 
 SCHEMA_VERSION = "0.5"
+STAMP_LENGTH = len("20261224T010203000004Z")
 KEEP_BACKUPS = 30
 
 
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def replace(source, target):
+    """No Windows a troca falha enquanto o outro lado tiver o ficheiro aberto; é sempre por instantes."""
+    for attempt in range(40):
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if attempt == 39:
+                raise
+            time.sleep(0.05)
+
+
+def backup_path(folder, prefix, suffix):
+    """Nome livre e posterior a todos os existentes: o relógio do Windows repete-se durante ~15 ms."""
+    moment, form = datetime.now(timezone.utc), "%Y%m%dT%H%M%S%fZ"
+    if existing := stamped(folder, prefix):
+        last = datetime.strptime(existing[-1].name[len(prefix) + 1:][:STAMP_LENGTH], form).replace(tzinfo=timezone.utc)
+        moment = max(moment, last + timedelta(microseconds=1))
+    return folder / f"{prefix}-{moment.strftime(form)}{suffix}"
+
+
+def stamped(folder, prefix):
+    """Cópias deste prefixo, da mais antiga para a mais recente."""
+    return sorted(p for p in folder.glob(f"{prefix}-*") if re.match(r"\d{8}T\d{12}Z", p.name[len(prefix) + 1:]))
 
 
 def write_atomic(path, data):
@@ -34,7 +61,7 @@ def write_atomic(path, data):
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        os.replace(temporary, path)
+        replace(temporary, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(temporary)
@@ -98,14 +125,13 @@ class Project:
         self.check()
         if self.manifest_path.exists():
             previous = self.manifest_path.read_bytes()
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            write_atomic(self.internal / "backups" / f"manifest-{stamp}.json", previous)
+            write_atomic(backup_path(self.internal / "backups", "manifest", ".json"), previous)
             for old in self.backups()[:-KEEP_BACKUPS]:
                 old.unlink()
         write_json(self.manifest_path, self.manifest)
 
     def backups(self):
-        return sorted((self.internal / "backups").glob("manifest-*.json"))
+        return stamped(self.internal / "backups", "manifest")
 
     def restore_backup(self):
         backups = self.backups()

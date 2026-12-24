@@ -567,9 +567,19 @@ function writeJson(path, value) {
     const file = File.create(temporary, 'wb');
     file.writeString(JSON.stringify(value));
     file.close();
-    if (FileSystemApi.exists(path))
-        FileSystemApi.remove(path);
-    FileSystemApi.rename(temporary, path);
+    // O motor pode ter o ficheiro aberto por instantes; no Windows isso impede a troca.
+    for (let attempt = 1; ; attempt++) {
+        try {
+            if (FileSystemApi.exists(path))
+                FileSystemApi.remove(path);
+            FileSystemApi.rename(temporary, path);
+            return;
+        } catch (error) {
+            if (attempt === 40)
+                throw error;
+            Timer.sleep(50);
+        }
+    }
 }
 
 /** Entrega um pedido ao motor e espera pela resposta com o mesmo ID. */

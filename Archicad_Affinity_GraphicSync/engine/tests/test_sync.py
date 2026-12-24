@@ -7,14 +7,16 @@ import os
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from graphicsync import GraphicSyncError
 from graphicsync import plan as planning
 from graphicsync.cli import main
 from graphicsync.exchange import answer_request, import_pdf, pending_jobs, run_job
 from graphicsync.jobs import accept_ambiguous, process_job
-from graphicsync.store import KEEP_BACKUPS, Project, write_json
+from graphicsync.store import KEEP_BACKUPS, Project, backup_path, write_json
 from tests import samples
 
 LAYOUT = "11111111-1111-1111-1111-111111111111"
@@ -515,6 +517,30 @@ class ExchangeTests(SyncCase):
         self.assertEqual(self.request("c", action="plan", place=["nada"])["error"]["code"], "layout_unknown")
         self.document.path = None
         self.assertEqual(self.request("d", action="plan")["error"]["code"], "document_unsaved")
+
+    def test_backup_names_never_repeat(self):
+        folder = self.root / "copias"
+        folder.mkdir(parents=True)
+        frozen = datetime(2026, 12, 24, 1, 2, 3, 4, tzinfo=timezone.utc)
+        with mock.patch("graphicsync.store.datetime", wraps=datetime) as clock:
+            clock.now.return_value = frozen
+            for i in range(20):
+                backup_path(folder, "manifest", ".json").write_text(str(i))
+            clock.now.return_value = frozen - timedelta(hours=1)  # acerto do relógio para trás
+            backup_path(folder, "manifest", ".json").write_text("20")
+        self.assertEqual([int(p.read_text()) for p in sorted(folder.iterdir())], list(range(21)))
+
+    def test_busy_file_is_retried(self):
+        real, calls = os.replace, []
+
+        def busy(source, target):
+            calls.append(target)
+            if len(calls) < 3:
+                raise PermissionError(13, "ocupado")
+            real(source, target)
+        with mock.patch("graphicsync.store.os.replace", busy), mock.patch("graphicsync.store.time.sleep"):
+            write_json(self.root / "x.json", {"a": 1})
+        self.assertEqual((len(calls), json.loads((self.root / "x.json").read_text())), (3, {"a": 1}))
 
     def test_failed_job_is_kept_and_not_repeated(self):
         path = self.job({LAYOUT: b"lixo"})

@@ -68,9 +68,15 @@ def command_run(args):
     if args.once:
         return int(work_once(root))
     say(f"Graphic Sync {__version__} à espera em {root}\nDeixe esta janela aberta enquanto trabalha. Ctrl+C para sair.")
+    problem = None
     try:
         while True:
-            work_once(root)
+            try:
+                work_once(root)
+            except OSError as exc:  # ficheiro ocupado ou disco desligado: tenta na volta seguinte
+                if str(exc) != problem:
+                    say(f"Erro de ficheiro: {exc}")
+                problem = str(exc)
             time.sleep(args.interval)
     except KeyboardInterrupt:
         say("Terminado.")
