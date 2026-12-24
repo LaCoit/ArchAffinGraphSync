@@ -2,7 +2,7 @@
 rem Sem o Add-On: arrastar para aqui os PDFs dos Layouts (uma página cada).
 rem O projeto fica na pasta GraphicSync, ao lado dos PDFs. O nome do ficheiro identifica o Layout:
 rem para atualizar, publicar com o mesmo nome e arrastar outra vez.
-chcp 65001 >nul
+chcp 65001 <nul >nul
 if "%~1"=="" (
     echo Arraste um ou mais PDFs para cima deste ficheiro.
     pause
