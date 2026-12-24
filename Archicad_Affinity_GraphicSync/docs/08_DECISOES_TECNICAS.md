@@ -59,3 +59,6 @@
 
 ## ADR-020 — Tramas em linhas, o resto em imagem
 **Estado:** aceite; altera o âmbito do "só no PDF". O Archicad grava as tramas simbólicas como padrão PDF, que o PDFium só mostra em imagem. Antes de ler, o motor repete o azulejo no conteúdo da página (com `pikepdf`), e a trama passa a linhas editáveis. O que não tem equivalente (fotografias, gradientes, máscaras, texto cortado) entra como retângulo preenchido com um PNG, no seu lugar da ordem de pintura. O que está fora do recorte ou da folha ignora-se. Só os modos de fusão ficam no PDF, porque dependem do que está por baixo. Custo: mais uma dependência, com pacotes prontos para Windows.
+
+## ADR-021 — Ver antes de aplicar, e respostas para agentes
+**Estado:** aceite. Ideias aproveitadas do projeto CLI-Anything, sem código dele nem dependência: pré-visualização feita a partir do PDF verdadeiro, respostas em JSON e um `SKILL.md` que ensina um agente a usar os comandos. Um agente pode ler o estado e registar decisões, mas não aplica nada no Affinity: a sincronização continua manual.

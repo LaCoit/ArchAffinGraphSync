@@ -46,3 +46,11 @@
 - Motor: junta os fragmentos do Archicad (ADR-019); recortes com curvas deixam de ficar só no PDF. `scene_version` passa a 2.
 - Testado com 22 Layouts reais publicados pelo Archicad 30; um deles colocado no Affinity.
 - `run_in_affinity.py --pdf`: teste com um PDF do Archicad.
+
+## 0.7 — 24-12-2026
+- Tramas em padrão PDF passam a linhas editáveis; imagens, gradientes, máscaras e textos cortados entram como imagem (ADR-020). `scene_version` passa a 3. Nova dependência: `pikepdf`.
+- Motor: `changes` e imagens com as alterações marcadas (`changes --images`, `compare --image`).
+- Script do Affinity: ação "Ver o que vai mudar (imagem)".
+- Todos os comandos, menos o `run`, aceitam `--json`; `compare` passa a responder em texto por omissão (ADR-021).
+- Skill `graphicsync` para o Claude Code.
+- `iniciar.bat` volta a preparar o ambiente quando falta uma dependência.

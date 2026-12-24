@@ -518,6 +518,31 @@ class ExchangeTests(SyncCase):
         self.assertIsNone(answer_request(self.root), "o mesmo pedido não se responde duas vezes")
         self.assertEqual(self.request("r3", action="plan")["plan"]["instances"], [])
 
+    def test_preview_shows_the_plan_without_changing_anything(self):
+        instance_id = self.place(samples.plan("Cozinha"))
+        self.assertEqual(self.request("p0", action="preview"), {"request_id": "p0", "previews": [], "warnings": []})
+        self.publish(samples.plan("Sala"))
+        before = self.document.state()
+        reply = self.request("p1", action="preview")
+        (preview,) = reply["previews"]
+        self.assertEqual(preview["summary"], "1 alterados")
+        self.assertEqual((self.root / preview["file"]).read_bytes()[:4], b"\x89PNG")
+        self.assertEqual(self.document.state(), before)
+        self.assertEqual(len(self.request("p2", action="plan")["plan"]["instances"][0]["operations"]), 1)
+
+        # O comando `run` tem de saber descrever qualquer resposta.
+        for number, action in enumerate(("preview", "plan", "confirm", "outra")):
+            write_json(self.root / "affinity" / "request.json",
+                       {"request_id": f"run{number}", "action": action, "state": self.document.state()})
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["run", str(self.root), "--once"]), int(action == "outra"))
+            self.assertIn("Affinity: ", out.getvalue())
+
+        # Um conflito também se vê, mesmo sem nada para aplicar.
+        self.document.object(instance_id, self.find("text"))["changed"]["text.content"] = "Living"
+        (preview,) = self.request("p3", action="preview")["previews"]
+        self.assertEqual(preview["summary"], "1 conflitos")
+
     def test_lost_confirmation_is_recovered(self):
         self.publish(samples.plan())
         self.document.apply(self.request(action="plan", place=[LAYOUT])["plan"])
@@ -593,6 +618,43 @@ class ExchangeTests(SyncCase):
             self.assertEqual(main(["compare", str(pdf), str(pdf)]), 0)
             self.assertEqual(main(["detach", root, "nada"]), 2)
             self.assertEqual(main(["rollback", str(self.root.parent)]), 2)
+    def test_json_answers(self):
+        def ask(*arguments):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                code = main([*map(str, arguments), "--json"])
+            return code, json.loads(out.getvalue())
+
+        old, new = self.root.parent / "a.pdf", self.root.parent / "b.pdf"
+        old.write_bytes(samples.plan("Cozinha"))
+        new.write_bytes(samples.plan("Sala"))
+        image = self.root.parent / "diferenças.png"
+        code, answer = ask("compare", old, new, "--image", image)
+        self.assertEqual((code, answer["counts"]["changed"]), (0, 1))
+        self.assertEqual((answer["objects"][0]["previous_text"], answer["objects"][0]["text"]), ("Cozinha", "Sala"))
+        self.assertEqual(image.read_bytes()[:4], b"\x89PNG")
+        self.assertEqual(ask("compare", old, new, "--image", "x.jpg")[1]["error"]["code"], "image_format")
+
+        instance_id = self.place(samples.plan("Cozinha"))
+        self.publish(samples.plan("Sala"))
+        code, answer = ask("changes", self.root, "--images", self.root.parent / "imagens")
+        (row,) = answer["instances"]
+        self.assertEqual((row["id"], row["counts"]["changed"], row["objects"][0]["properties"]), (instance_id, 1, ["text"]))
+        self.assertTrue(Path(row["image"]).is_file())
+        code, answer = ask("status", self.root)
+        self.assertFalse(answer["layouts"][0]["instances"][0]["up_to_date"])
+        self.assertEqual(ask("detach", self.root, "nada"), (2, {"error": {
+            "code": "instance_unknown", "message": "Instância desconhecida: nada"}}))
+
+    def test_command_line_text(self):
+        pdf = self.root.parent / "Planta.pdf"
+        pdf.write_bytes(samples.plan())
+        root = str(self.root)
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            main(["import", root, str(pdf)])
+            main(["status", root])
+            main(["changes", root])
+            main(["detach", root, "nada"])
+        self.assertIn("Ainda não há Layouts colocados", out.getvalue())
         self.assertIn("4 objetos", out.getvalue())
         self.assertIn("Instância desconhecida", err.getvalue())
 

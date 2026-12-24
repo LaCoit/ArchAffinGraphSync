@@ -11,8 +11,8 @@ O SDK do Affinity não lança processos e a rede exige outra permissão; a troca
 | Campo | Valor |
 |---|---|
 | `request_id` | Novo em cada pedido |
-| `action` | `plan` ou `confirm` |
-| `place` | GUIDs dos Layouts a colocar (só em `plan`) |
+| `action` | `plan`, `preview` ou `confirm` |
+| `place` | GUIDs dos Layouts a colocar (só em `plan`; vazio em `preview`) |
 | `document_change` | `null`, `moved` ou `copied` |
 | `state` | Estado lido do documento |
 
@@ -22,7 +22,9 @@ Propriedades: `text.content`, `font`, `fill`, `stroke`, `geometry`, `transform`,
 
 ## `reply.json` (motor)
 
-`request_id` igual ao do pedido e um de: `plan`, `confirmed` (IDs) ou `error` (`code`, `message`). O script espera 90 s.
+`request_id` igual ao do pedido e um de: `plan`, `previews`, `confirmed` (IDs) ou `error` (`code`, `message`). O script espera 90 s.
+
+`previews[]`: `name`, `file` (PNG relativo ao projeto) e `summary`; vem com `warnings[]`. As imagens ficam em `affinity/preview/` e são substituídas no pedido seguinte. Nada é aplicado.
 
 | Código | O script |
 |---|---|

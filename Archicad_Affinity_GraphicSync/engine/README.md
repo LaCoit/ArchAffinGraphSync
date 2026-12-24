@@ -21,8 +21,15 @@ Arrastar a pasta `GraphicSync` do projeto para `iniciar.bat`. A primeira vez ins
 | `detach PROJETO INSTÂNCIA` | Deixar de sincronizar uma instância |
 | `accept-ambiguous PROJETO LAYOUT` | Aceitar o PDF atual quando o motor não sabe que objeto é qual |
 | `rollback PROJETO` | Repor o manifesto anterior (não mexe no Affinity) |
-| `compare ANTIGO.pdf NOVO.pdf` | Ver quantos objetos mudaram, sem gravar |
+| `changes PROJETO [--images PASTA]` | Ver o que a próxima sincronização traz, com uma imagem por instância |
+| `compare ANTIGO.pdf NOVO.pdf [--image dif.png]` | Ver o que mudou entre dois PDFs, sem alterar o projeto |
 | `validate MANIFESTO` | Validar um manifesto |
+
+Todos, menos o `run`, aceitam `--json`, para serem usados por outros programas. Um erro sai como `{"error": {"code", "message"}}`, com código de saída 2.
+
+Nas imagens: verde `+` novo, laranja `~` alterado, vermelho `-` apagado, roxo `!` conflito.
+
+Com o Claude Code aberto neste repositório, a skill `graphicsync` permite perguntar, por exemplo, "o que mudou na planta do piso 1?".
 
 ## O que fica na pasta do projeto
 

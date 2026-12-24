@@ -3,4 +3,5 @@ __pycache__/
 .venv/
 .staging/
 *.egg-info/
-.claude/
+.claude/*
+!.claude/skills/

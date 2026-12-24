@@ -25,6 +25,7 @@ A importação da Biblioteca só aceita `.afscript`, por isso o `.js` entra pelo
 | Ação | O que faz |
 |---|---|
 | Sincronizar este documento | Atualiza todas as instâncias do documento |
+| Ver o que vai mudar (imagem) | Abre a folha noutro separador, com as alterações marcadas a cores. Não altera nada |
 | Colocar: *Layout* | Cria uma instância nova desse Layout, numa camada própria |
 | Registar cópia (da seleção) | Depois de duplicar uma instância à mão: dá-lhe identidade própria |
 
@@ -40,6 +41,8 @@ A importação da Biblioteca só aceita `.afscript`, por isso o `.js` entra pelo
 | Guardar Como | O script pergunta se é o mesmo documento ou uma cópia |
 | Ctrl+Z depois de sincronizar | Pode ser preciso repetir; se ficar a meio, o script completa a anulação na execução seguinte |
 
+As marcas da imagem ficam nas posições do Archicad, mesmo que o utilizador tenha movido os objetos no Affinity.
+
 Os conflitos resolvem-se na linha de comandos: `engine/README.md`.
 
 ## Limites
@@ -48,7 +51,7 @@ Os conflitos resolvem-se na linha de comandos: `engine/README.md`.
 - Os modos de fusão ficam só no PDF. O resumo avisa; o PDF em `exports/` pode ser colocado por baixo, à mão.
 - As imagens estão na pasta `GraphicSync`: se o script não as puder abrir, nada é alterado.
 - Se o tipo de letra não estiver instalado, é usada a Arial e aparece um aviso.
-- 3000 objetos demoraram 11 s a colocar e 3 s a verificar, em Wine.
+- Uma planta A3 real (10 393 objetos) demorou 1 min 45 s a colocar, em Wine.
 
 ## Testes
 

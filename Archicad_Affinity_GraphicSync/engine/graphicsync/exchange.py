@@ -9,11 +9,11 @@ import shutil
 import uuid
 from pathlib import Path
 
-from . import GraphicSyncError
+from . import GraphicSyncError, changes
 from .jobs import PROTOCOL, process_job
 from .pdf_scene import read_scene
 from .plan import confirm_plan, make_plan
-from .store import Project, backup_path, read_json, safe_name, stamped, write_json
+from .store import Project, backup_path, read_json, safe_name, stamped, write_atomic, write_json
 
 KEEP_DOCUMENT_BACKUPS = 10
 FAILED = "job.failed.json"
@@ -97,6 +97,31 @@ def backup_document(project, path):
     return None
 
 
+def write_previews(project, plan):
+    """Uma imagem por instância já colocada, com o que o plano vai mudar. Substitui as anteriores."""
+    folder = project.root / "affinity" / "preview"
+    for old in folder.glob("inst-*.png"):
+        old.unlink()
+    entries = [e for e in plan["instances"] if e["action"] == "update"]
+    done = {e["destination_instance_id"] for e in entries}
+    for item in plan["conflicts"]:  # uma instância só com conflitos não tem entrada no plano
+        if item["destination_instance_id"] not in done:
+            done.add(item["destination_instance_id"])
+            row = project.instance(item["destination_instance_id"])
+            entries.append({"destination_instance_id": row["destination_instance_id"], "name": row["instance_name"],
+                            "source_layout_guid": row["source_layout_guid"], "operations": []})
+    previews = []
+    for entry in entries:
+        found = changes.for_plan(project, plan, entry)
+        if not any(found.values()):
+            continue
+        path = folder / f"{safe_name(entry['destination_instance_id'])}.png"
+        write_atomic(path, changes.preview(changes.layout_pdf(project, entry["source_layout_guid"]), found))
+        previews.append({"name": entry["name"], "file": path.relative_to(project.root).as_posix(),
+                         "summary": changes.summary(found)})
+    return previews
+
+
 def handle_request(root, request):
     project = Project(root)
     with project.lock():
@@ -106,7 +131,7 @@ def handle_request(root, request):
             raise GraphicSyncError("request_invalid", "Pedido sem estado do documento.")
         if request.get("action") == "confirm":
             return {"confirmed": confirm_plan(project, state)}
-        if request.get("action") != "plan":
+        if request.get("action") not in ("plan", "preview"):
             raise GraphicSyncError("request_invalid", "Pedido desconhecido.")
         place = request.get("place") or []
         if not isinstance(place, list) or not all(isinstance(guid, str) for guid in place):
@@ -114,6 +139,8 @@ def handle_request(root, request):
         # O que o documento mostra como aplicado conta, mesmo que a confirmação anterior se tenha perdido.
         confirm_plan(project, state, late=True)
         plan = make_plan(project, state, place=place, change=request.get("document_change"))
+        if request["action"] == "preview":
+            return {"previews": write_previews(project, plan), "warnings": plan["warnings"]}
         if plan["instances"]:
             problem = backup_document(project, state["document"].get("path"))
             if problem:

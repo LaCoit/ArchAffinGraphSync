@@ -295,6 +295,14 @@ def exchange(session):
         said = user("Sincronizar")
         check("nada para atualizar", "Não há nada" in said[-1], said[-1])
         s.publish(*[p.replace("Cozinha", "Sala") for p in FIRST])
+        said = user("Ver o que vai mudar")
+        opened = s.js("""const d = Document.current, name = d.title; const image = !d.path || /preview/.test(d.path);
+            if (image) d.close();
+            const mine = [...Document.all].find(x => x.path && x.title.startsWith('graphicsync-teste'));
+            if (Document.current.title !== mine.title) { const p = mine.path; mine.save(); mine.close(); Document.load(p); }
+            return [name, image, Document.current.title];""")
+        check("ver as alterações numa imagem", opened[1] and "1 alterados" in said[-1] and opened[2].startswith("graphicsync-teste"),
+              f"{opened}; {said[-1].splitlines()[-1]}")
         said = user("Sincronizar", False)
         check("recusar não altera", s.plan()["instances"] != [] and "1 alterados" in said[-1], said[-1].splitlines()[0])
         said = user("Sincronizar")

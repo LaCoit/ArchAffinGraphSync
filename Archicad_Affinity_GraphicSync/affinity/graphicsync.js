@@ -678,26 +678,27 @@ function describePlan(plan) {
     return lines;
 }
 
-function requestPlan(doc, project, place) {
+/** Pede um plano (ou, com `action` = 'preview', as imagens do que ele mudaria). null se o utilizador desistir. */
+function requestPlan(doc, project, place, action = 'plan') {
     finishUndo(doc);
-    const request = change => ({ action: 'plan', place, document_change: change, state: readState(doc) });
+    const request = change => ({ action, place, document_change: change, state: readState(doc) });
     try {
-        return askOk(project, request(null)).plan;
+        return askOk(project, request(null));
     } catch (error) {
         if (error.code !== 'document_path_changed')
             throw error;
         if (Application.confirm('Este documento tem outro nome ou outra pasta desde a última sincronização.\n\n'
             + 'É o MESMO documento, movido ou com nome novo?', 'Graphic Sync'))
-            return askOk(project, request('moved')).plan;
+            return askOk(project, request('moved'));
         if (!Application.confirm('Então é uma CÓPIA, que passa a ser sincronizada em separado?', 'Graphic Sync'))
             return null;
         registerCopies(doc, findContainers(doc));
-        return askOk(project, request('copied')).plan;
+        return askOk(project, request('copied'));
     }
 }
 
 function synchronise(doc, project, place) {
-    const plan = requestPlan(doc, project, place);
+    const plan = requestPlan(doc, project, place)?.plan;
     if (!plan)
         return null;
     const summary = describePlan(plan);
@@ -714,9 +715,23 @@ function synchronise(doc, project, place) {
     return ['Feito. Guarde o documento.', ...warnings];
 }
 
+/** Abre, em separadores próprios, a folha com as alterações marcadas. O documento não muda. */
+function showChanges(doc, project) {
+    const answer = requestPlan(doc, project, [], 'preview');
+    if (!answer)
+        return null;
+    for (const { file } of answer.previews)
+        Document.load(join(project, file.replace(/\//g, '\\')));
+    return [...(answer.previews.length
+        ? ['O documento não foi alterado. Veja as imagens que se abriram, volte a este documento e escolha "Sincronizar".', '',
+            ...answer.previews.map(p => `${p.name}: ${p.summary}`)]
+        : ['Não há nada para atualizar.']), ...answer.warnings];
+}
+
 function chooseAction(layouts) {
     const actions = [
         { label: 'Sincronizar este documento', run: (doc, project) => synchronise(doc, project, []) },
+        { label: 'Ver o que vai mudar (imagem)', run: showChanges },
         ...layouts.map(l => ({ label: `Colocar: ${l.id ? `${l.id} ` : ''}${l.name}`, run: (doc, project) => synchronise(doc, project, [l.guid]) })),
         { label: 'Registar cópia (da seleção)', run: doc => {
             const containers = selectedContainers(doc);
