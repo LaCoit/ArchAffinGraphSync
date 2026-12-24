@@ -7,8 +7,8 @@ Não precisa do Add-On nem do registo na Graphisoft: os PDFs publicam-se à mão
 1. Instalar o [Python](https://www.python.org/downloads/) 3.11 ou mais recente.
 2. Em https://github.com/LaCoit/ArchAffinGraphSync: **Code > Download ZIP**. Extrair tudo para uma pasta fixa, por exemplo `Documentos\ArchAffinGraphSync`.
 3. Criar uma pasta de teste, por exemplo `Documentos\Teste`.
-4. No Affinity, **Configurações > Scripts**: ligar *Ativar scripts do Affinity* e *Acessar o sistema de arquivos*, e **Adicionar** a pasta `Teste`.
-5. **Janela > Scripts > Editor de scripts > Novo script**: colar todo o conteúdo de `affinity\graphicsync.js` e guardar como `Graphic Sync`.
+4. No Affinity, **Configurações > Scripts**: ligar *Ativar scripts do Affinity* e, em *Acesso ao sistema de arquivos*, **Adicionar** a pasta `Teste`.
+5. **Janela > Scripts > Biblioteca de scripts**: no ícone de lista à direita de *Padrão*, **Importar script...** e escolher `affinity\GraphicSync.afscript`.
 
 ## 2. Primeira colocação
 
@@ -16,7 +16,7 @@ Não precisa do Add-On nem do registo na Graphisoft: os PDFs publicam-se à mão
 2. Arrastar `Planta.pdf` para `engine\importar.bat`. Deve dizer "Publicação aceite". Aparece a pasta `Teste\GraphicSync`.
 3. Arrastar a pasta `GraphicSync` para `engine\iniciar.bat`. **Deixar essa janela aberta.**
 4. No Affinity, criar um documento do tamanho da folha e **guardá-lo** em `Teste`.
-5. **Janela > Scripts > Biblioteca de scripts**, botão direito em *Graphic Sync* > **Executar script**. Escolher `Teste\GraphicSync\graphicsync.manifest.json`.
+5. **Janela > Scripts > Biblioteca de scripts**, botão direito em *Graphic Sync* > **Executar script**. Na primeira vez, **Confiar e executar**. Escolher `Teste\GraphicSync\graphicsync.manifest.json`.
 6. Escolher **Colocar: Planta** e confirmar. Uma planta A3 grande pode demorar uns minutos. Guardar.
 
 ## 3. O teste que interessa

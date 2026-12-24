@@ -67,3 +67,6 @@ Revisão do código. Corrigido:
 - `iniciar.bat` aceita caminhos colados com aspas ou com barra no fim.
 
 Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.md`.
+
+## 0.7.2 — 24-12-2026
+- `affinity/GraphicSync.afscript`: o script instala-se importando um ficheiro, já com a permissão necessária. Testado no Affinity 3.3.4 em Wine, da importação à colocação de um Layout.

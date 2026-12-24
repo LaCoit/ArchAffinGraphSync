@@ -82,3 +82,14 @@ test('resumo mostra conflitos e avisos, sem encher o ecrã', () => {
     assert.ok(lines.includes('… e mais 2'));
     assert.ok(lines.includes('• x'));
 });
+
+// O pacote é exportado à mão pelo Affinity (README.md): sem isto, ficava para trás quando o script muda.
+const { zstdDecompressSync } = require('node:zlib');
+test('GraphicSync.afscript tem o código atual e só pede acesso a ficheiros', { skip: !zstdDecompressSync && 'precisa de Node 22.15' }, () => {
+    const file = readFileSync(join(__dirname, '..', 'GraphicSync.afscript'));
+    const start = file.indexOf(Buffer.from('28b52ffd', 'hex')), end = file.indexOf(Buffer.from('ffffffff2346', 'hex'), start);
+    const content = zstdDecompressSync(file.subarray(start, end));
+    assert.ok(content.includes(JSON.stringify(source.replace(/\r\n/g, '\n'))), 'exporte de novo o script no Affinity');
+    const permissions = content.lastIndexOf('mreP');
+    assert.equal(content.readUInt32LE(permissions + 4), 1, 'permissões além dos ficheiros');
+});

@@ -8,11 +8,13 @@ Põe Layouts do Archicad num documento Affinity como objetos editáveis e atuali
 
 1. No Affinity: **Configurações > Scripts**.
    - ligar *Ativar scripts do Affinity*;
-   - ligar *Acessar o sistema de arquivos*, antes de criar o script, porque os scripts novos herdam as permissões;
    - em *Acesso ao sistema de arquivos*, **Adicionar** a pasta onde estão os projetos (a que contém o `.pln` e a pasta `GraphicSync`).
-2. **Janela > Scripts > Editor de scripts > Novo script**: colar todo o conteúdo de `graphicsync.js` e guardar com o nome `Graphic Sync`.
+2. **Janela > Scripts > Biblioteca de scripts**. No ícone de lista à direita da categoria *Padrão*, **Importar script...** e escolher `GraphicSync.afscript`.
+3. Na primeira execução o Affinity avisa que o script não é confiável, como faz com todos os importados: **Confiar e executar**. O código é o de `graphicsync.js`, que pode ser lido antes.
 
-A importação da Biblioteca só aceita `.afscript`, por isso o `.js` entra pelo Editor. Para atualizar, substituir o conteúdo do script.
+O script traz a permissão de aceder a ficheiros e nenhuma outra (nem rede, nem Canva IA). Não usar *Importar scripts...* do menu do painel: esse só aceita categorias (`.afscripts`).
+
+Para atualizar: botão direito em *Graphic Sync* > **Excluir script...** e importar o novo. Em alternativa, colar `graphicsync.js` num script novo do Editor, com *Acessar o sistema de arquivos* ligado antes nas Configurações.
 
 ## Usar
 
@@ -52,6 +54,10 @@ Os conflitos resolvem-se na linha de comandos: `engine/README.md`.
 - As imagens estão na pasta `GraphicSync`: se o script não as puder abrir, nada é alterado.
 - Se o tipo de letra não estiver instalado, é usada a Arial e aparece um aviso.
 - Uma planta A3 real (10 393 objetos) demorou 1 min 45 s a colocar, em Wine.
+
+## Gerar o `GraphicSync.afscript`
+
+Só o Affinity o cria. Depois de mudar `graphicsync.js`: guardar o código na Biblioteca com o nome *Graphic Sync*, só com a permissão *Sistema de arquivos*, botão direito > **Exportar script...** e substituir o ficheiro. O teste em Node falha enquanto estiver desatualizado.
 
 ## Testes
 
