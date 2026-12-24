@@ -6,7 +6,7 @@
 
 static GSErrCode MenuCommandHandler (const API_MenuParams* menuParams)
 {
-	const short item = menuParams->menuItemRef.itemIndex;
+	const auto item = menuParams->menuItemRef.itemIndex;
 	switch (menuParams->menuItemRef.menuResID) {
 		case ID_ADDON_MENU:
 			if (item == 1)
