@@ -29,10 +29,10 @@ flowchart TD
 ## 3. Stack para prova de conceito
 
 - Add-On: C++, DevKit 30, CMake, Visual Studio 2022/MSVC v143, conforme exemplos oficiais do DevKit.
-- Engine: escolher C++ ou Rust após o spike de parser; não manter duas implementações.
-- PDF: PDFium como primeira experiência, não como garantia de extração perfeita. Testar ordem de pintura, texto, clipping, transparência, patterns, imagens e Form XObjects.
+- Engine: Python 3.11+ com PDFium (`pypdfium2`), ver ADR-017.
+- PDF: PDFium. Paths, texto, traços, ordem e recortes simples passam a objetos; imagens, gradientes, padrões, modos de fusão e máscaras ficam só no PDF, com aviso.
 - Formato intermédio: cena JSON (paths, texto, fills, traços, grupos, ordem) que o Adapter lê e recria como nós Affinity nativos. O SDK 3.3.4 não tem comando para colocar SVG/PDF num documento aberto; SVG serve só para diagnóstico ou importação manual.
-- Affinity: JavaScript SDK oficial, com versão exata fixada na Fase 0. As operações declaradas no SDK estão em `docs/04`, secção 6; declaração não é teste, por isso continuam condicionadas ao spike.
+- Affinity: JavaScript SDK oficial, com versão exata fixada na Fase 0. Resultados em `docs/04`, secção 6. Script e motor falam por ficheiros: `specs/affinity-exchange.md`.
 
 ## 4. Modelo de estado
 

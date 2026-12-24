@@ -56,3 +56,26 @@ Só leitura de documentação; nenhum teste em Archicad ou Affinity.
 
 ### Consequência
 - Entrada 001 previa SVG como primeira representação editável; passa a cena JSON → nós nativos (ADR-007).
+
+## Entrada 003 — 23 e 24-12-2026 — Primeiros testes no Affinity real
+
+Ambiente: Affinity 3.3.4.5118 (instalador oficial) em Wine, Linux. Não substitui o teste em Windows.
+
+### TESTED
+- Capability spike 9/9; IDs e UUID sobrevivem a guardar e reabrir; Guardar Como repete o UUID. Confirma as duas hipóteses da entrada 002.
+- Ciclo completo (`affinity/tests/run_in_affinity.py`): colocar, atualizar, conflitos, repor, reordenar, falha a meio, anular, cópia manual e Guardar Como.
+- Aspeto comparado com o PDF: 0,00 % de píxeis claramente diferentes, numa página sintética.
+- 3000 objetos: 11 s a colocar, 3 s a verificar.
+- Execução pela Biblioteca de scripts, com as janelas verdadeiras.
+- Motor em Windows e Linux (GitHub Actions). Add-On: só a compilação.
+
+### Erros que só o teste real mostrou
+- Os testes com um simulador do SDK passavam e a API verdadeira falhava. O simulador foi abandonado.
+- `createSetText` acrescentava texto em vez de o substituir.
+- `newNodes` pela ordem inversa trocava as identidades dos objetos.
+- Um só Ctrl+Z deixava a sincronização a meio e o resto parecia edição do utilizador.
+- Em Windows, duas cópias de segurança no mesmo instante ficavam com o mesmo nome.
+
+### Por provar
+- Tudo o que envolve o Archicad, incluindo PDFs publicados por ele.
+- O script em Windows e o copiar/colar pelo teclado.

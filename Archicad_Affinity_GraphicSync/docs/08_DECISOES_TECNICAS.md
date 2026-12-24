@@ -19,10 +19,10 @@
 **Estado:** PDF como primeira via de publicação; DWG/DXF pode ser avaliado, sem assumir equivalência.
 
 ## ADR-007 — Vetorização
-**Estado:** hipótese. PDFium → cena JSON → nós Affinity nativos para o subset suportado (substitui SVG, que o SDK 3.3.4 não coloca); PDF ligado/híbrido como fallback, com colocação e atualização manuais. Fidelidade deve ser medida.
+**Estado:** aceite. PDFium → cena JSON → nós Affinity nativos para o subset suportado; o resto fica no PDF, com aviso. TESTED com PDFs sintéticos: a página do Affinity ficou igual ao PDF. Falta medir com PDFs do Archicad.
 
 ## ADR-008 — Affinity SDK
-**Estado:** gate de capacidade obrigatório. Não assumir IDs persistentes, manipulação completa de grupos, z-order, background ou plugin nativo.
+**Estado:** passou, no 3.3.4.5118 em Wine (`docs/04`, secção 6). Repetir em cada versão nova com `affinity/tests/run_in_affinity.py`.
 
 ## ADR-009 — Preservação
 **Estado:** inegociável. Só modificar conteúdo identificado como gerido; backup e preview obrigatórios.
@@ -37,7 +37,7 @@
 **Estado:** aceite; substitui qualquer interpretação anterior incompleta. Cada instância Affinity referencia `source_layout_guid`; duplicar gera novo `destination_instance_id`, preservando origem e criando overrides independentes. Layouts distintos no Archicad são fontes distintas.
 
 ## ADR-013 — Identidade de objetos
-**Estado:** hipótese a validar. `source_object_id` é scoped por Layout. PDF não garante ID nativo por primitiva; matching ambíguo bloqueia atualização automática.
+**Estado:** aceite. `source_object_id` é scoped por Layout e atribuído pelo motor, por correspondência entre versões. O que for ambíguo não é atualizado sem o utilizador aceitar.
 
 ## ADR-014 — Deteção de alterações
 **Estado:** aceite; normalização por provar. Comparar o hash do conteúdo normalizado, não o dos bytes: um PDF republicado pode mudar só em datas e identificadores. Não foi encontrado na API um carimbo de modificação por Layout, por isso o MVP publica os Layouts selecionados e só depois decide se mudaram.
@@ -46,4 +46,10 @@
 **Estado:** aceite. O Add-On publica e entrega os PDFs; o Engine processa. Ver `specs/job-contract.md`.
 
 ## ADR-016 — Identidade no Affinity
-**Estado:** hipótese a validar no spike. IDs em tags personalizadas dos nós. IDs repetidos são tratados como cópia por resolver.
+**Estado:** aceite. IDs em tags dos nós. IDs repetidos são cópias por registar. O documento identifica-se por UUID **e** caminho, porque Guardar Como repete o UUID.
+
+## ADR-017 — Linguagem do motor
+**Estado:** aceite. Python e `pypdfium2` em vez de C++/Rust: PDFium já compilado para Windows, sem compilador no PC do utilizador, e desempenho suficiente. Rever se um instalador único for requisito.
+
+## ADR-018 — Transformação não é geometria
+**Estado:** aceite. Mover, rodar ou escalar no Affinity soma-se à geometria nova da origem e não gera conflito. Editar os pontos de uma curva gera.

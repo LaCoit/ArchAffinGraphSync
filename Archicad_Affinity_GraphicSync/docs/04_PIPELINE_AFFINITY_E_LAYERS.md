@@ -12,20 +12,7 @@ Evitar que a reimportação PDF altere a ordem de empilhamento (por exemplo, tex
 
 ## 3. Estrutura no documento Affinity
 
-Convenção sugerida por instância:
-
-```text
-GS — LAYOUT — <source_layout_guid>
-  GS — INSTANCE — <destination_instance_id>
-    [conteúdo sincronizado]
-USER — POST-PRODUCTION
-USER — VEGETATION
-USER — PEOPLE
-USER — DIAGRAMS
-USER — GRAPHICS
-```
-
-O grupo Layout pode conter várias instâncias. Cada instância é gerida separadamente. A estrutura é uma proposta lógica e depende de o SDK permitir criar, identificar e atualizar esses grupos.
+Cada instância é uma camada com o nome do Layout, no topo da página. O utilizador pode mudar o nome, agrupar, mover a camada e pôr lá dentro objetos seus: a identidade está nas marcas dos nós (`specs/affinity-exchange.md`), nunca em nomes.
 
 ## 4. Duplicação ligada
 
@@ -52,30 +39,29 @@ Antes de implementar o adapter, provar individualmente:
 9. executar Undo/Redo e backup;
 10. guardar e reabrir documento mantendo IDs.
 
-### O que o SDK 3.3.4 declara
+### Resultados no Affinity 3.3.4.5118
 
-Fonte: `affinity.d.ts` e JSLib oficiais, lidos em 23-12-2026. É FACT que está declarado; nada foi TESTED.
+TESTED em Linux/Wine, 23 e 24-12-2026; por repetir em Windows. Os comandos são de `DocumentCommand`.
 
-| # | Operação | API declarada |
+| # | Operação | Resultado |
 |---|---|---|
-| 1 | Documento ativo | `Document.current`, `persistentUuid`, `sessionUuid` |
-| 2 | Colocar PDF/SVG | **Não encontrada.** `Document.load(path)` só abre um documento |
-| 2 | Criar nós | `AddChildNodesCommandBuilder`, `PolyCurveNodeDefinition`, `ArtText`/`FrameTextNodeDefinition`, `ImageNodeDefinition` |
-| 3 | Criar grupo | Layer: `ContainerNodeDefinition.create`. Grupo: `DocumentCommand.createGroupNodes` sobre nós já existentes |
-| 4 | ID no nó | `createSetTagValueForKeyCommand` (API de baixo nível `affinity:dom`) e `TagInterface.getValueForKey` |
-| 5 | Duplicar | `Node.duplicate()` |
-| 6 | Z-order | `DocumentCommand.createMoveNodes` (`Before`/`After`/`Inside`) |
-| 7 | Substituir conteúdo | `DocumentCommand.createDeleteSelection` + criação de nós, num `CompoundCommandBuilder` |
-| 8 | Propriedades | `createSetText`, `createSetBrushFill`, `createSetVisibility`, `createTransform` |
-| 9 | Undo e backup | `undo()`, `redo()`, `saveAs()`, API de ficheiros `fs` |
-| 10 | Persistência dos IDs após reabrir | Não documentada; só um teste responde |
-| – | Religar/atualizar recurso ligado | **Não encontrada** |
+| 1 | Documento ativo | `Document.current`, `persistentUuid`, `path` |
+| 2 | Colocar PDF/SVG ou religar recursos | Não existe na API |
+| 2 | Criar curvas e texto | `AddChildNodesCommandBuilder`. `newNodes` vem pela ordem inversa: ler os filhos |
+| 3 | Camada e grupo | Funciona |
+| 4 | ID no nó | `createSetTagValueForKey`, `hasKey`, `getValueForKey` |
+| 5 | Duplicar | A cópia, por script ou Ctrl+J, traz o ID do original |
+| 6 | Ordem | `createMoveNodes`; o filho 0 é o do fundo |
+| 7 | Atualizar | No mesmo nó: `createSetCurves`, `createSetText`, `createFormatText` |
+| 8 | Alterações locais | Mover ou escalar só muda a transformação do nó, não a geometria |
+| 9 | Anular | Cada comando é um passo; `history.position` permite repor tudo |
+| 10 | Guardar e reabrir | IDs e UUID mantêm-se. Guardar Como mantém **o mesmo UUID** |
 
-Candidato a ID persistente: tag personalizada com chave própria (ex.: `graphicsync.instance_id`) em vez do nome da layer, que o utilizador pode mudar.
-
-O acesso a ficheiros e o scripting dependem de permissões que o utilizador ativa no Affinity.
-
-Se qualquer operação essencial não estiver exposta, documentar o bloqueio e rever a experiência. Não assumir que o SDK beta é equivalente a uma API de plugin nativa ou a automação em background.
+Particularidades que já causaram erros:
+- `createSetText` numa seleção só com o nó **acrescenta** texto. Para substituir, a seleção tem de incluir o intervalo todo.
+- O padrão de tracejado mede-se em larguras de linha; a altura do texto, em píxeis do documento.
+- Um script da Biblioteca corre de cima a baixo; `module.exports.main` não é chamado.
+- Perguntar por um ficheiro fora das pastas autorizadas dá erro, não "não existe".
 
 ## 7. Preservação
 

@@ -56,7 +56,7 @@ O **Add-On publica** (só ele tem acesso à API Archicad) e entrega ao Engine os
 ## Regras
 
 - A seleção é expressa por Layout, não por nomes de ficheiro.
-- O output é escrito primeiro em staging, numa pasta por job.
+- O output é escrito primeiro em staging, numa pasta por job. O motor apaga-a depois de aceitar tudo; se algo falhar, mantém-na com `job.failed.json` e não a repete.
 - O motor valida existência, tamanho, hash e integridade do PDF antes de aceitar o snapshot.
 - O manifesto Affinity é separado do job transitório.
 - Paths recebidos devem ser normalizados; rejeitar traversal (`../`) e links simbólicos não aprovados.

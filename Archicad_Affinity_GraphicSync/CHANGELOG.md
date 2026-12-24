@@ -28,3 +28,14 @@
 - Alvo clarificado: app Affinity unificada, não Designer 2.
 - Adicionado `tools/validate_manifest.py`.
 - Adicionado `spikes/affinity/`: script do capability spike, ainda por correr no Affinity real.
+
+## 0.5 — 24-12-2026
+- Motor (`engine/`): leitura de PDF, correspondência entre versões, manifesto com cópias de segurança, planos e linha de comandos; arranque em Windows por `iniciar.bat`.
+- Script do Affinity (`affinity/`), testado no Affinity 3.3.4 em Wine.
+- Add-On do Archicad (`addon/`), compilado em CI e por testar.
+- Schema (incompatível com 0.4): objetos aplicados e última sincronização por instância; `document_path` passa a ser o caminho completo.
+- Novo contrato `specs/affinity-exchange.md`.
+- Documento Affinity identificado por UUID e caminho.
+- Transformação local deixa de entrar em conflito com geometria da origem (ADR-018).
+- Spike corrigido para a API real; documentação do SDK corrigida.
+- CI: testes em Windows e Linux.

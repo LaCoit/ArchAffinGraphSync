@@ -1,8 +1,8 @@
 # Archicad–Affinity Graphic Sync
 
-**Versão do dossier:** 0.4 — factos verificados nas APIs, contrato e schema corrigidos  
-**Data:** 23-12-2026  
-**Alvo inicial:** Windows 11 · Archicad 30 · Affinity (app unificada, com scripting; versão exata a fixar na Fase 0). O Affinity Designer 2 não é o alvo: a documentação de scripting descreve a app nova.
+**Versão:** 0.5 — motor, script do Affinity e Add-On escritos  
+**Data:** 24-12-2026  
+**Alvo inicial:** Windows 11 · Archicad 30 · Affinity (app unificada, com scripting; testado no 3.3.4.5118). O Affinity Designer 2 não é o alvo: a documentação de scripting descreve a app nova.
 
 ## Objetivo
 
@@ -28,7 +28,18 @@ Exemplo: `Layout — Planta Técnica` e `Layout — Planta Humanizada` são duas
 
 ## Estado de maturidade
 
-Este ZIP é um dossier de especificação, com um script de teste por correr; não contém um Add-On funcional nem prova que todas as APIs permitem as operações propostas. As capacidades condicionadas por SDK/API têm critérios de bloqueio e testes próprios.
+| Parte | Estado |
+|---|---|
+| Motor (`engine/`) | Funciona; testado em Windows e Linux, só com PDFs sintéticos |
+| Script do Affinity (`affinity/`) | Funciona no Affinity 3.3.4 real, em Linux/Wine; por testar em Windows |
+| Add-On (`addon/`) | Compila; **nunca foi aberto no Archicad**. Precisa de registo gratuito na Graphisoft |
+
+Ainda não foi usado num projeto real. Começar com cópias.
+
+## Começar
+
+1. Motor: `engine/README.md`. Script: `affinity/README.md`. Add-On: `addon/README.md`.
+2. Sem o Add-On já se pode usar: publicar cada Layout num PDF de uma página e correr `graphicsync import`.
 
 ## Ordem de leitura
 
@@ -45,10 +56,13 @@ Este ZIP é um dossier de especificação, com um script de teste por correr; n�
 ## Estrutura
 
 - `docs/`: requisitos, arquitetura, pipelines, roadmap, testes e decisões.
+- `engine/`: motor e linha de comandos.
+- `affinity/`: script do Affinity e testes no Affinity real.
+- `addon/`: Add-On do Archicad 30, compilado no GitHub Actions.
 - `spikes/affinity/`: script de teste das capacidades do Affinity e instruções.
 - `research/`: fontes e perguntas abertas.
-- `specs/`: contratos de dados e schema JSON.
-- `tools/validate_manifest.py`: valida um manifesto (schema + regras entre entidades), só com Python 3 e sem dependências.
+- `specs/`: contratos de dados (`job-contract.md`, `affinity-exchange.md`) e schema JSON.
+- `tools/validate_manifest.py`: valida um manifesto (schema + regras entre entidades).
 - `AGENT_GUIDE.md`: instruções de controlo do agente/programador.
 - `CHANGELOG.md`: histórico do dossier.
 

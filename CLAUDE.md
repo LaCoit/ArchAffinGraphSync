@@ -1,11 +1,11 @@
 # ArchAffinGraphSync
 
-Ponte de sincronização 2D manual Archicad 30 → Affinity: Layouts publicados em PDF atualizam só os objetos geridos no Affinity e preservam a pós-produção. Dossier de especificação em `Archicad_Affinity_GraphicSync/`; ainda sem Add-On, motor ou adapter.
+Ponte de sincronização 2D manual Archicad 30 → Affinity: Layouts publicados em PDF atualizam só os objetos geridos no Affinity e preservam a pós-produção. Tudo em `Archicad_Affinity_GraphicSync/`: motor Python (`engine/`), script do Affinity (`affinity/`), Add-On C++ (`addon/`, compilado só no GitHub Actions).
 
 - Ler primeiro `Archicad_Affinity_GraphicSync/AGENT_GUIDE.md` (regras do projeto e o que exige autorização).
 - Schema, exemplo, contrato e docs mudam em conjunto, com entrada no `CHANGELOG.md`.
 - Validar manifesto: `python3 tools/validate_manifest.py [ficheiro]` (a partir da pasta do dossier).
-- Testes: `python3 -m unittest discover -s tools`.
+- Testes: em `engine/`, `python -m unittest discover -s tests -t .` (precisa de `pypdfium2`); `node --test affinity/tests/pure.test.js`; com o Affinity aberto, `affinity/tests/run_in_affinity.py`.
 - Archicad, Affinity e Add-On são testados num PC Windows do utilizador; aqui só se escreve e testa o que é independente deles. Linux/Wine fica para depois.
 - Distinguir sempre FACT (documentado) de TESTED (provado na versão exata).
 

@@ -27,7 +27,7 @@ Representa um objeto gráfico detetado no output de um Layout. Chave composta l�
 
 ### Destination Document
 
-Representa um ficheiro Affinity associado ao projeto (FR-01). Chave: `destination_document_id`. Guarda o caminho relativo e, se útil, o `persistentUuid` do SDK.
+Representa um ficheiro Affinity associado ao projeto (FR-01). Chave: `destination_document_id`. Guarda o `persistentUuid` do SDK e o caminho completo; os dois juntos identificam o documento, porque Guardar Como repete o UUID.
 
 ### Destination Instance
 
@@ -120,10 +120,10 @@ O MVP sincroniza o Layout como unidade de publicação e atualização. A granul
 
 ## 10. Cópias feitas à mão no Affinity
 
-O Affinity não avisa os scripts quando o utilizador duplica um grupo, e é provável que a cópia leve as mesmas tags, incluindo o `destination_instance_id`. Por isso, no início de cada sync:
+O Affinity não avisa os scripts quando o utilizador duplica uma camada, e a cópia leva as mesmas tags, incluindo o `destination_instance_id` (TESTED). Por isso, em cada sync:
 
 1. Enumerar os grupos geridos e procurar IDs repetidos.
-2. Se houver repetição, mostrar os grupos e perguntar qual é a cópia; não adivinhar por posição ou nome.
+2. Se houver repetição, não atualizar nenhum e avisar. O utilizador seleciona a cópia e usa *Registar cópia*; não adivinhar por posição ou nome.
 3. Dar à cópia um `destination_instance_id` novo, com `created_from_instance_id` a apontar para o original, e copiar os overrides e tombstones existentes como ponto de partida independente.
 4. Só depois calcular diferenças e escrever.
 

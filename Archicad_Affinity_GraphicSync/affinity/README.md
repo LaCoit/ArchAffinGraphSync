@@ -1,0 +1,59 @@
+# Script do Affinity — Graphic Sync
+
+Põe Layouts do Archicad num documento Affinity como objetos editáveis e atualiza só o que mudou. O que o utilizador desenhou, moveu, pintou ou apagou fica como está.
+
+**Estado:** testado no Affinity 3.3.4.5118 em Linux/Wine, com PDFs sintéticos. **Falta** testar em Windows e com PDFs do Archicad.
+
+## Instalar (uma vez)
+
+1. No Affinity: **Configurações > Scripts**.
+   - ligar *Ativar scripts do Affinity*;
+   - ligar *Acessar o sistema de arquivos*, antes de criar o script, porque os scripts novos herdam as permissões;
+   - em *Acesso ao sistema de arquivos*, **Adicionar** a pasta onde estão os projetos (a que contém o `.pln` e a pasta `GraphicSync`).
+2. **Janela > Scripts > Editor de scripts > Novo script**: colar todo o conteúdo de `graphicsync.js` e guardar com o nome `Graphic Sync`.
+
+A importação da Biblioteca só aceita `.afscript`, por isso o `.js` entra pelo Editor. Para atualizar, substituir o conteúdo do script.
+
+## Usar
+
+1. Abrir o motor: arrastar a pasta `GraphicSync` do projeto para `engine/iniciar.bat`. Deixar a janela aberta.
+2. Publicar no Archicad (ou `graphicsync import`, ver `engine/README.md`).
+3. No Affinity, com o documento **guardado**: **Janela > Scripts > Biblioteca de scripts**, botão direito em *Graphic Sync* > **Executar script**.
+4. Na primeira vez, escolher o `graphicsync.manifest.json` do projeto. Depois o documento lembra-se.
+5. Escolher a ação, ler o resumo e confirmar. Guardar o documento.
+
+| Ação | O que faz |
+|---|---|
+| Sincronizar este documento | Atualiza todas as instâncias do documento |
+| Colocar: *Layout* | Cria uma instância nova desse Layout, numa camada própria |
+| Registar cópia (da seleção) | Depois de duplicar uma instância à mão: dá-lhe identidade própria |
+
+## O que acontece às alterações do utilizador
+
+| No Affinity | Na sincronização seguinte |
+|---|---|
+| Mover, rodar ou escalar | Fica; a geometria nova aparece no sítio e tamanho do utilizador |
+| Cor, traço, opacidade, texto, tipo de letra | Fica. Se a origem mudar **a mesma** propriedade, há conflito e nada muda nesse objeto |
+| Apagar um objeto | Não volta (repor: `graphicsync restore`) |
+| Objetos novos dentro ou fora da camada | Nunca são tocados |
+| Duplicar a camada (Ctrl+J) | Ambas ficam paradas até se usar *Registar cópia* |
+| Guardar Como | O script pergunta se é o mesmo documento ou uma cópia |
+| Ctrl+Z depois de sincronizar | Pode ser preciso repetir; se ficar a meio, o script completa a anulação na execução seguinte |
+
+Os conflitos resolvem-se na linha de comandos: `engine/README.md`.
+
+## Limites
+
+- Imagens, gradientes, tramas gravadas como padrão PDF, modos de fusão, máscaras e recortes complexos ficam só no PDF. Falta ver como o Archicad grava as suas tramas.
+- O resumo avisa do que faltou; o PDF em `exports/` pode ser colocado por baixo, à mão.
+- Se o tipo de letra não estiver instalado, é usada a Arial e aparece um aviso.
+- 3000 objetos demoraram 11 s a colocar e 3 s a verificar, em Wine.
+
+## Testes
+
+```text
+node --test affinity/tests/pure.test.js
+python affinity/tests/run_in_affinity.py
+```
+
+O segundo precisa do Affinity aberto, com **Configurações > Protocolo de contexto do modelo** ligado, e de `pip install numpy pillow`. Cria documentos `graphicsync-teste*.af` na Área de Trabalho e substitui os que tiverem esse nome. Correr em Windows é o teste que falta.

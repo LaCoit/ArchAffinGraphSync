@@ -62,7 +62,7 @@ Desenvolver uma ponte controlada entre Archicad 30 e Affinity para sincronizar L
 4. Criar o menor teste que possa provar ou refutar a hipótese.
 5. Registar versões, ambiente, input, passos, output e resultado.
 6. Atualizar schema e documentos em conjunto quando o modelo de dados mudar.
-7. Validar JSON/schema e exemplos antes de entregar: `python3 tools/validate_manifest.py specs/manifest.example.json`.
+7. Validar JSON/schema e exemplos antes de entregar: `python3 tools/validate_manifest.py specs/manifest.example.json`. Testes: `engine/README.md` e `affinity/README.md`.
 8. Não avançar se critérios de bloqueio não forem cumpridos.
 
 ## 8. Regras de engenharia
