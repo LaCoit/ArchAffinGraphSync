@@ -1,0 +1,150 @@
+"""Conversa com o Add-On e com o script do Affinity, por ficheiros na pasta do projeto.
+
+    .staging/<job>/job.json      Add-On -> motor
+    affinity/layouts.json        motor -> script: o que se pode colocar
+    affinity/request.json        script -> motor: pedir um plano ou confirmar que foi aplicado
+    affinity/reply.json          motor -> script, com o mesmo request_id
+"""
+import shutil
+import uuid
+from pathlib import Path
+
+from . import GraphicSyncError
+from .jobs import PROTOCOL, process_job
+from .pdf_scene import read_scene
+from .plan import confirm_plan, make_plan
+from .store import Project, now, read_json, safe_name, write_json
+
+KEEP_DOCUMENT_BACKUPS = 10
+FAILED = "job.failed.json"
+
+
+def write_layouts(project):
+    write_json(project.root / "affinity" / "layouts.json", {"layouts": [
+        {"guid": layout["source_layout_guid"], "id": layout["source_layout_id"], "name": layout["source_layout_name"]}
+        for layout in project.manifest["layouts"] if layout["status"] not in ("removed", "orphaned")]})
+
+
+def pending_jobs(root):
+    jobs = [p for p in (Path(root) / ".staging").glob("*/job.json") if not (p.parent / FAILED).exists()]
+    return sorted(jobs, key=lambda p: p.stat().st_mtime)
+
+
+def run_job(path):
+    """Processa um job e arruma o staging. Um job falhado fica lá, marcado, para se poder ver porquê."""
+    path = Path(path)
+    staging = path.parent
+    try:
+        response = process_job(path)
+    except GraphicSyncError as exc:
+        if exc.code != "project_busy":
+            write_json(staging / FAILED, {"code": exc.code, "message": exc.message})
+        raise
+    if response["status"] != "success":
+        write_json(staging / FAILED, response)
+    # Só se apaga o que tem a forma de um staging do próprio projeto.
+    elif staging.parent.name == ".staging" and not staging.is_symlink():
+        shutil.rmtree(staging, ignore_errors=True)
+    root = staging.parent.parent
+    if (root / "graphicsync.manifest.json").exists():
+        write_layouts(Project(root).load())
+    return response
+
+
+def import_pdf(root, pdf, name=None, layout_id=""):
+    """Publicação manual: o utilizador diz que este PDF é a versão atual do Layout `name`.
+
+    Sem Add-On não há GUID do Archicad. A identidade é o nome, escolhido pelo utilizador, e só dentro
+    deste projeto; mudar o nome cria outro Layout.
+    """
+    root, pdf = Path(root).resolve(), Path(pdf)
+    name = name or pdf.stem
+    try:
+        data = pdf.read_bytes()
+    except OSError as exc:
+        raise GraphicSyncError("file_unreadable", f"Não foi possível ler {pdf}: {exc}") from exc
+    page = read_scene(data)["page"]
+    project = Project(root)
+    if project.manifest_path.exists():
+        project_id = project.load().manifest["project_id"]
+    else:
+        project_id = str(uuid.uuid4())
+    guid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"graphicsync:{project_id}:{name}")).upper()
+    job_id = str(uuid.uuid4())
+    staging = root / ".staging" / job_id
+    staging.mkdir(parents=True)
+    (staging / "layout.pdf").write_bytes(data)
+    write_json(staging / "job.json", {
+        "protocol_version": PROTOCOL, "command": "process_published_layouts", "job_id": job_id,
+        "project_id": project_id, "archicad_version": "30", "project_directory": str(root),
+        "staging_directory": str(staging), "published_layouts": [{
+            "source_layout_guid": guid, "source_layout_name": name, "source_layout_id": layout_id,
+            "output_file": "layout.pdf", "page_width_mm": page["width_mm"], "page_height_mm": page["height_mm"]}]})
+    return run_job(staging / "job.json")
+
+
+def backup_document(project, path):
+    """Cópia do ficheiro Affinity tal como está guardado. Devolve um aviso, ou None."""
+    source = Path(path) if path else None
+    if source is None or not source.is_file():
+        return "não foi possível fazer cópia de segurança do documento Affinity"
+    folder = project.internal / "backups" / "affinity"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = now().replace(":", "").replace("-", "")
+    prefix = safe_name(str(source))
+    shutil.copy2(source, folder / f"{prefix}-{stamp}{source.suffix}")
+    for old in sorted(folder.glob(f"{prefix}-*"))[:-KEEP_DOCUMENT_BACKUPS]:
+        old.unlink()
+    return None
+
+
+def handle_request(root, request):
+    project = Project(root)
+    with project.lock():
+        project.load()
+        state = request.get("state")
+        if not isinstance(state, dict):
+            raise GraphicSyncError("request_invalid", "Pedido sem estado do documento.")
+        if request.get("action") == "confirm":
+            return {"confirmed": confirm_plan(project, state)}
+        if request.get("action") != "plan":
+            raise GraphicSyncError("request_invalid", "Pedido desconhecido.")
+        place = request.get("place") or []
+        if not isinstance(place, list) or not all(isinstance(guid, str) for guid in place):
+            raise GraphicSyncError("request_invalid", "Lista de Layouts a colocar inválida.")
+        # O que o documento mostra como aplicado conta, mesmo que a confirmação anterior se tenha perdido.
+        confirm_plan(project, state, late=True)
+        plan = make_plan(project, state, place=place, change=request.get("document_change"))
+        if plan["instances"]:
+            problem = backup_document(project, state["document"].get("path"))
+            if problem:
+                plan["warnings"].append(problem)
+        return {"plan": plan}
+
+
+def answer_request(root):
+    """Responde ao pedido pendente do script, se houver um novo. Devolve a resposta ou None."""
+    folder = Path(root) / "affinity"
+    if not (folder / "request.json").exists():
+        return None
+    try:
+        request = read_json(folder / "request.json", "o pedido do Affinity")
+    except GraphicSyncError:
+        return None  # apanhado a meio da escrita: fica para a próxima volta
+    request_id = request.get("request_id")
+    if not isinstance(request_id, str) or not request_id:
+        return None
+    reply_path = folder / "reply.json"
+    if reply_path.exists():
+        try:
+            if read_json(reply_path, "a resposta anterior").get("request_id") == request_id:
+                return None
+        except GraphicSyncError:
+            pass
+    try:
+        reply = handle_request(root, request)
+    except GraphicSyncError as exc:
+        reply = {"error": {"code": exc.code, "message": exc.message}}
+    reply = {"request_id": request_id, **reply}
+    write_json(reply_path, reply)
+    return reply

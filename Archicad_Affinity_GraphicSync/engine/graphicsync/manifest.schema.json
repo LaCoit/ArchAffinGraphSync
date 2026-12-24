@@ -416,8 +416,7 @@
             "null"
           ],
           "minLength": 1,
-          "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!(?:.*[/\\\\])?\\.\\.(?:[/\\\\]|$)).+$",
-          "description": "Caminho relativo à pasta do projeto; sem raiz, unidade ou \"..\"."
+          "description": "Caminho completo do documento Affinity. Distingue cópias, que mantêm o mesmo UUID."
         }
       }
     },

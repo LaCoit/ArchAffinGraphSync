@@ -1,0 +1,691 @@
+'use strict';
+
+// Graphic Sync para o Affinity (SDK 3.3.4). Instalação e uso: README.md nesta pasta.
+//
+// Lê o documento, pede um plano ao motor (`graphicsync run`), mostra-o, aplica-o e confirma.
+// Só toca em objetos com a marca deste projeto; nunca decide nada: quem decide é o motor.
+// Formatos trocados: ../specs/affinity-exchange.md
+
+const { Application } = require('/application.js');
+const { Colour } = require('/colours.js');
+const { AddChildNodesCommandBuilder, CompoundCommandBuilder, DocumentCommand, NodeChildType, NodeMoveType } = require('/commands.js');
+const { BlendMode } = require('/common.js');
+const { Dialog, DialogResult } = require('/dialog.js');
+const { Document } = require('/document.js');
+const { FillDescriptor } = require('/fills.js');
+const { Font, FontFamily } = require('/fonts.js');
+const { File, FileSystemApi } = require('/fs.js');
+const { CurveBuilder, PolyCurve, Transform } = require('/geometry.js');
+const { LineCap, LineJoin, LineStyle, LineStyleDescriptor, LineType } = require('/linestyle.js');
+const { ArtTextNodeDefinition, ContainerNodeDefinition, PolyCurveNodeDefinition } = require('/nodes.js');
+const { Selection, TextSelection } = require('/selections.js');
+const { StoryBuilder } = require('/storybuilder.js');
+const { FontWidth, GlyphAttDoubleType, StoryDelta } = require('/storydelta.js');
+const { WindingOrder } = require('affinity:geometry');
+const { Timer } = require('/timers.js');
+
+const TAG_INSTANCE = 'graphicsync.instance';
+const TAG_OBJECT = 'graphicsync.object';
+const TAG_PENDING = 'graphicsync.pending'; // só existe enquanto uma sincronização está a meio
+const EXCHANGE_VERSION = '1';
+const REPLY_TIMEOUT_MS = 90000;
+const MIN_LINE_MM = 0.02; // o PDF usa 0 para "o mais fino possível"; no Affinity 0 é invisível
+
+// --- cálculo puro (testado em Node) ----------------------------------------------------
+
+/** Matrizes 2x3 por linhas: x' = m0 x + m1 y + m2, y' = m3 x + m4 y + m5. */
+function multiply(a, b) {
+    return [
+        a[0] * b[0] + a[1] * b[3], a[0] * b[1] + a[1] * b[4], a[0] * b[2] + a[1] * b[5] + a[2],
+        a[3] * b[0] + a[4] * b[3], a[3] * b[1] + a[4] * b[4], a[3] * b[2] + a[4] * b[5] + a[5]];
+}
+
+function hash(text) {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        a = Math.imul(a ^ c, 2654435761);
+        b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(16);
+}
+
+/** Igualdade com tolerância numérica: guardar e reabrir pode mexer no último dígito. */
+function same(a, b) {
+    if (typeof a === 'number' && typeof b === 'number')
+        return Math.abs(a - b) <= Math.max(1e-3, Math.abs(a) * 1e-6);
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+        const keys = Object.keys(a);
+        return keys.length === Object.keys(b).length && keys.every(k => k in b && same(a[k], b[k]));
+    }
+    return a === b;
+}
+
+/** Propriedades que o utilizador mudou desde a última escrita do Graphic Sync. */
+function changedProperties(applied, current) {
+    const changed = {};
+    for (const key of Object.keys(applied))
+        if (!same(applied[key], current[key]))
+            changed[key] = current[key] ?? null;
+    return changed;
+}
+
+/** Peso e inclinação a partir do nome PostScript do PDF ("Arial-BoldItalicMT"). */
+function fontTraits(name) {
+    const style = name.slice(Math.max(name.indexOf('-'), name.indexOf(',')) + 1).toLowerCase();
+    const styled = /[-,]/.test(name) ? style : name.toLowerCase();
+    const weights = [[/thin|hairline/, 100], [/extra ?light|ultra ?light/, 200], [/light/, 300], [/medium/, 500],
+        [/semi ?bold|demi/, 600], [/extra ?bold|ultra ?bold/, 800], [/black|heavy/, 900], [/bold/, 700]];
+    const found = weights.find(([pattern]) => pattern.test(styled));
+    return { weight: found ? found[1] : 400, italic: /italic|oblique/.test(styled) };
+}
+
+/** Nomes de família a tentar, do mais para o menos fiável. */
+function familyCandidates(font, family) {
+    const base = font.split(/[-,]/)[0];
+    const plain = base.replace(/(PS)?MT$/, '');
+    const known = { Helvetica: 'Arial', Times: 'Times New Roman', Courier: 'Courier New' };
+    return [...new Set([family, base, plain, known[plain]].filter(Boolean))];
+}
+
+const normalName = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Movimentos mínimos (id, depois de quê) para pôr `current` pela ordem `wanted`; os outros ficam onde estão. */
+function orderMoves(current, wanted) {
+    const list = [...current], moves = [];
+    for (let i = 1; i < wanted.length; i++) {
+        const [previous, id] = [wanted[i - 1], wanted[i]];
+        const managed = list.filter(k => wanted.includes(k));
+        if (managed[managed.indexOf(previous) + 1] === id)
+            continue;
+        list.splice(list.indexOf(id), 1);
+        list.splice(list.indexOf(previous) + 1, 0, id);
+        moves.push([id, previous]);
+    }
+    return moves;
+}
+
+const randomId = () => 'inst-' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+
+// --- marcas ----------------------------------------------------------------------------
+
+function readTag(node, key) {
+    if (!node.hasKey(key))
+        return null;
+    try {
+        return JSON.parse(node.getValueForKey(key));
+    } catch {
+        return null;
+    }
+}
+
+const tagCommand = (doc, node, key, value) =>
+    DocumentCommand.createSetTagValueForKey(Selection.create(doc, node), key, JSON.stringify(value));
+
+/** Executa muitos comandos como um só passo do histórico. */
+function executeAll(doc, commands) {
+    if (!commands.length)
+        return;
+    const builder = CompoundCommandBuilder.create();
+    commands.forEach((command, i) => builder.addCommand(command, i === 0));
+    doc.executeCommand(builder.createCommand());
+}
+
+// --- leitura ---------------------------------------------------------------------------
+
+const matrixOf = transform => Array.from({ length: 6 }, (_, i) => transform.data[i]);
+
+function readFill(descriptor) {
+    const colour = descriptor?.fill?.colour;
+    if (!colour)
+        return descriptor?.fill ? `tipo ${descriptor.fillType?.key ?? descriptor.fillType?.value ?? '?'}` : 'nenhum';
+    const { r, g, b, alpha } = colour.rgba8;
+    return [r, g, b, alpha];
+}
+
+function readGeometry(node) {
+    const curves = node.curvesInterface;
+    const parts = [];
+    for (const curve of curves.polyCurve.curves.toArray()) {
+        const points = [];
+        for (let i = 0; i < curve.pointCount; i++) {
+            const point = curve.getPoint(i);
+            points.push(point.x.toFixed(1), point.y.toFixed(1));
+        }
+        parts.push(`${curve.isClosed}:${points.join()}`);
+    }
+    return hash(parts.join('|'));
+}
+
+function readNode(node) {
+    const values = {
+        transform: matrixOf(node.transformInterface.transform),
+        visibility: node.isVisible, opacity: node.globalOpacity };
+    if (node.isTextNode) {
+        const story = node.storyInterface.story;
+        const atts = story.isEmpty ? null : story.getGlyphAtts(0);
+        values['text.content'] = node.text;
+        values.fill = atts ? readFill(atts.brushFill) : 'nenhum';
+        values.font = atts
+            ? { family: atts.font.familyName, weight: atts.font.weight, italic: atts.font.isItalic, height: atts.height }
+            : null;
+        return values;
+    }
+    const line = node.lineStyleInterface.lineStyle;
+    const pen = readFill(node.lineStyleInterface.penFillDescriptor);
+    values.geometry = node.curvesInterface ? readGeometry(node) : 'convertido';
+    values.fill = readFill(node.brushFillInterface.currentDescriptor);
+    values.stroke = Array.isArray(pen) || pen.startsWith('tipo')
+        ? { colour: pen, weight: line.weight, cap: line.cap.value, join: line.join.value, type: line.type.value,
+            dash: Array.from(line.dashPattern ?? []) }
+        : 'nenhum';
+    return values;
+}
+
+/** Filhos marcados, por ordem de pintura, mesmo dentro de grupos feitos pelo utilizador. */
+function managedNodes(container) {
+    const found = [];
+    const visit = parent => {
+        for (const child of parent.children.toArray()) {
+            const tag = readTag(child, TAG_OBJECT);
+            if (tag)
+                found.push({ node: child, tag });
+            else if (!child.hasKey(TAG_INSTANCE) && child.children)
+                visit(child);
+        }
+    };
+    visit(container);
+    return found;
+}
+
+function findTagged(doc, key) {
+    const found = [];
+    const visit = parent => {
+        for (const node of parent.children.toArray()) {
+            const tag = readTag(node, key);
+            if (tag)
+                found.push({ node, tag });
+            if (node.children)
+                visit(node);
+        }
+    };
+    for (const spread of doc.spreads.toArray())
+        visit(spread);
+    return found;
+}
+
+const findContainers = doc =>
+    findTagged(doc, TAG_INSTANCE).map(({ node, tag }) => ({ node, tag, objects: managedNodes(node) }));
+
+function readState(doc, containers = findContainers(doc)) {
+    return {
+        state_version: EXCHANGE_VERSION, affinity_version: Application.shortVersion,
+        document: { persistent_uuid: doc.persistentUuid, title: doc.title, path: doc.path || null },
+        instances: containers.map(({ node, tag, objects }) => ({
+            destination_instance_id: tag.id, source_layout_guid: tag.layout, created_from_instance_id: tag.from ?? null,
+            last_sync_id: tag.sync, name: node.userDescription || 'Graphic Sync',
+            objects: objects.map(({ node: child, tag: object }) => ({
+                source_object_id: object.id, applied_hash: object.hash,
+                changed: changedProperties(object.applied, readNode(child)) })),
+        })),
+    };
+}
+
+// --- construção de objetos ---------------------------------------------------------------
+
+class Factory {
+    constructor(doc) {
+        this.doc = doc;
+        this.scale = doc.dpi / 25.4;
+        this.warnings = new Set();
+        this.none = FillDescriptor.createNone();
+        this.families = null;
+        this.fonts = new Map();
+    }
+
+    fill(source) {
+        if (!source)
+            return this.none;
+        const [r, g, b, alpha] = source.rgba;
+        return FillDescriptor.createSolid(Colour.createRGBA8({ r, g, b, alpha }), BlendMode.Normal);
+    }
+
+    line(stroke) {
+        const width = Math.max(stroke?.width_mm ?? 0, MIN_LINE_MM);
+        const dash = stroke?.dash_mm ?? [];
+        return LineStyleDescriptor.create(LineStyle.create({
+            cap: { butt: LineCap.Butt, round: LineCap.Round, square: LineCap.Square }[stroke?.cap] ?? LineCap.Butt,
+            join: { miter: LineJoin.Miter, round: LineJoin.Round, bevel: LineJoin.Bevel }[stroke?.join] ?? LineJoin.Miter,
+            type: dash.length ? LineType.Dash : LineType.Solid,
+            weight: width * this.scale, miterLimit: 10, balancedDashes: false, resIndependent: false,
+            // No Affinity o tracejado mede-se em larguras de traço, não em mm.
+            dashPattern: (dash.length % 2 ? [...dash, ...dash] : dash).map(v => v / width),
+            dashPhase: (stroke?.dash_phase_mm ?? 0) / width,
+        }), { isBehind: false, isScale: true });
+    }
+
+    curves(commands) {
+        const k = this.scale, poly = PolyCurve.create();
+        let builder = null;
+        const finish = () => {
+            if (builder)
+                poly.addCurve(builder.createCurve());
+            builder = null;
+        };
+        let start = null;
+        for (const [op, ...values] of commands) {
+            const v = values.map(value => value * k);
+            if (op === 'M') {
+                finish();
+                start = v;
+                builder = CurveBuilder.create();
+                builder.beginXY(...v);
+                continue;
+            }
+            if (!builder) { // desenhar depois de fechar recomeça no ponto inicial
+                builder = CurveBuilder.create();
+                builder.beginXY(...start);
+            }
+            if (op === 'L')
+                builder.lineToXY(...v);
+            else if (op === 'C')
+                builder.addBezierXY(...v);
+            else if (op === 'Z') {
+                builder.close();
+                finish();
+            } else
+                throw new Error(`comando de curva desconhecido: ${op}`);
+        }
+        finish();
+        return poly;
+    }
+
+    font(source) {
+        const key = `${source.font}|${source.family}`;
+        if (!this.fonts.has(key)) {
+            this.families ??= new Map(FontFamily.all.map(family => [normalName(family.name), family.name]));
+            const { weight, italic } = fontTraits(source.font);
+            const names = familyCandidates(source.font, source.family);
+            const name = names.map(n => this.families.get(normalName(n))).find(Boolean);
+            if (!name)
+                this.warnings.add(`A fonte "${source.family || source.font}" não está instalada; foi usada a Arial.`);
+            this.fonts.set(key, Font.create(name ?? 'Arial', weight, italic, FontWidth.Normal));
+        }
+        return this.fonts.get(key);
+    }
+
+    /** Posição, rotação e largura do texto, que é sempre criado na origem. */
+    placement({ x, y, angle, x_scale }) {
+        return Transform.createTranslate(x * this.scale, y * this.scale)
+            .multiply(Transform.createRotate(angle * Math.PI / 180))
+            .multiply(Transform.createScale(x_scale || 1, 1));
+    }
+
+    definition(source) {
+        if (source.type === 'path')
+            return PolyCurveNodeDefinition.create(this.curves(source.commands), this.fill(source.fill),
+                source.stroke ? this.fill(source.stroke) : this.none, this.line(source.stroke), this.none);
+        const story = StoryBuilder.create().setToArtisticTextDefaultStyle(this.doc.dpi, this.doc.format);
+        const atts = story.glyphAtts;
+        atts.height = source.size_mm * this.scale;
+        atts.font = this.font(source);
+        atts.brushFill = this.fill(source.fill);
+        story.setGlyphAtts(atts).addText(source.text);
+        const definition = ArtTextNodeDefinition.createFromStoryBuilder({ x: 0, y: 0 }, story);
+        definition.transform = this.placement(source);
+        return definition;
+    }
+}
+
+function windingCommands(doc, node, fill) {
+    return fill?.rule === 'nonzero' && node.curvesInterface.polyCurve.curveCount > 1
+        ? [DocumentCommand.createSetWindingMode(Selection.create(doc, node), WindingOrder.NonZero)] : [];
+}
+
+/** Sem intervalo, createSetText acrescenta ao texto em vez de o substituir (TESTED no 3.3.4). */
+function wholeText(doc, node) {
+    const { story, storyRange } = node.storyInterface, selection = Selection.create(doc, node);
+    storyRange.begin = 0;
+    storyRange.end = story.length;
+    selection.addSubSelectionForNode(node, TextSelection.create([storyRange]));
+    return selection;
+}
+
+function addNodes(doc, definitions, target) {
+    const builder = AddChildNodesCommandBuilder.create();
+    builder.setInsertionTarget(target);
+    definitions.forEach(definition => builder.addNode(definition));
+    const before = target.children.toArray().length;
+    doc.executeCommand(builder.createCommand(false, NodeChildType.Main));
+    // `command.newNodes` vem pela ordem inversa (TESTED no 3.3.4); os filhos estão pela ordem de pintura.
+    const nodes = target.children.toArray().slice(before);
+    if (nodes.length !== definitions.length)
+        throw new Error(`o Affinity criou ${nodes.length} de ${definitions.length} objetos`);
+    return nodes;
+}
+
+// --- aplicação do plano --------------------------------------------------------------------
+
+function updateCommands(factory, node, operation, applied) {
+    const { doc } = factory, selection = Selection.create(doc, node), commands = [];
+    const { set, reset = [] } = operation, isText = node.isTextNode;
+    const geometry = set.geometry, matrix = node.transformInterface.transform;
+    if (reset.includes('transform')) {
+        const base = isText ? factory.placement(geometry ?? operation.current_geometry) : Transform.createIdentity();
+        commands.push(DocumentCommand.createTransform(selection, base.multiply(matrix.inverted)));
+    } else if (geometry && isText) {
+        // Soma o deslocamento da origem ao que o utilizador tiver feito.
+        const delta = factory.placement(operation.previous_geometry).inverted.multiply(factory.placement(geometry));
+        applied.transform = multiply(applied.transform, matrixOf(delta));
+        commands.push(DocumentCommand.createTransform(selection, matrix.multiply(delta).multiply(matrix.inverted)));
+    }
+    if (geometry && !isText)
+        commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)));
+    if ('fill' in set) {
+        commands.push(isText
+            ? DocumentCommand.createFormatText(selection, StoryDelta.createBrushFill(factory.fill(set.fill)))
+            : DocumentCommand.createSetBrushFill(selection, factory.fill(set.fill)));
+        if (!isText)
+            commands.push(...windingCommands(doc, node, set.fill));
+    }
+    if ('stroke' in set) {
+        commands.push(DocumentCommand.createSetLineStyleDescriptor(selection, factory.line(set.stroke)));
+        commands.push(DocumentCommand.createSetPenFill(selection, set.stroke ? factory.fill(set.stroke) : factory.none));
+    }
+    if ('text.content' in set)
+        commands.push(DocumentCommand.createSetText(wholeText(doc, node), set['text.content']));
+    if (set.font) {
+        const font = factory.font(set.font);
+        for (const delta of [StoryDelta.createFamilyName(font.familyName), StoryDelta.createWeight(font.weight),
+            StoryDelta.createItalic(font.isItalic),
+            StoryDelta.createGlyphDouble(GlyphAttDoubleType.Height, set.font.size_mm * factory.scale)])
+            commands.push(DocumentCommand.createFormatText(selection, delta));
+    }
+    if (reset.includes('visibility'))
+        commands.push(DocumentCommand.createSetVisibility(selection, true));
+    if (reset.includes('opacity'))
+        commands.push(DocumentCommand.createSetOpacity(selection, 1));
+    return commands;
+}
+
+function applyInstance(factory, plan, entry, containers) {
+    const { doc } = factory;
+    let container, nodes = new Map();
+    if (entry.action === 'create') {
+        [container] = addNodes(doc, [ContainerNodeDefinition.create(entry.name)], doc.currentSpread);
+    } else {
+        const found = containers.filter(c => c.tag.id === entry.destination_instance_id);
+        const ids = found.length === 1 ? found[0].objects.map(o => o.tag.id) : [];
+        if (found.length !== 1 || (found[0].tag.sync ?? null) !== entry.base_sync_id || !same(ids, entry.base_object_ids))
+            throw new Error(`"${entry.name}" mudou desde que o plano foi feito; sincronize de novo`);
+        container = found[0].node;
+        nodes = new Map(found[0].objects.map(o => [o.tag.id, o]));
+    }
+    const operations = kind => entry.operations.filter(o => o.op === kind);
+    doc.executeCommand(tagCommand(doc, container, TAG_PENDING, { sync: plan.sync_id, created: entry.action === 'create' }));
+
+    // 1. Apagar.
+    const removed = operations('delete').map(o => nodes.get(o.object_id).node);
+    if (removed.length)
+        doc.executeCommand(DocumentCommand.createDeleteSelection(Selection.create(doc, removed)));
+
+    // 2. Atualizar no mesmo nó: efeitos, máscaras e posição na pilha continuam a ser os do utilizador.
+    const tags = [];
+    for (const operation of operations('update')) {
+        const { node, tag } = nodes.get(operation.object_id);
+        const applied = { ...tag.applied };
+        executeAll(doc, updateCommands(factory, node, operation, applied));
+        const current = readNode(node);
+        for (const name of [...Object.keys(operation.set), ...(operation.reset ?? [])])
+            if (name in current && !(name === 'geometry' && node.isTextNode))
+                applied[name] = current[name];
+        tags.push(tagCommand(doc, node, TAG_OBJECT, { id: tag.id, hash: operation.hash, applied }));
+    }
+
+    // 3. Ordem dos que já existiam.
+    if (entry.order) {
+        const current = [...nodes.keys()].filter(id => !operations('delete').some(o => o.object_id === id));
+        for (const [id, previous] of orderMoves(current, entry.order))
+            doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, nodes.get(id).node),
+                nodes.get(previous).node, NodeMoveType.After, NodeChildType.Main));
+    }
+
+    // 4. Criar tudo de uma vez e só mover os que não ficam no fim.
+    const created = operations('create');
+    if (created.length) {
+        const first = managedNodes(container)[0]?.node;
+        const added = addNodes(doc, created.map(o => factory.definition(o.source)), container);
+        const winding = [];
+        created.forEach((operation, i) => {
+            nodes.set(operation.object_id, { node: added[i] });
+            if (operation.source.type === 'path')
+                winding.push(...windingCommands(doc, added[i], operation.source.fill));
+        });
+        executeAll(doc, winding);
+        if (entry.action === 'update')
+            for (const operation of created) {
+                const { node } = nodes.get(operation.object_id);
+                const target = operation.after ? nodes.get(operation.after).node : first;
+                if (target)
+                    doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, node), target,
+                        operation.after ? NodeMoveType.After : NodeMoveType.Before, NodeChildType.Main));
+            }
+        created.forEach((operation, i) => tags.push(tagCommand(doc, added[i], TAG_OBJECT,
+            { id: operation.object_id, hash: operation.hash, applied: readNode(added[i]) })));
+    }
+
+    // 5. As marcas da instância são o último passo: sem elas o motor não confirma nada.
+    const previous = readTag(container, TAG_INSTANCE) ?? {};
+    tags.push(tagCommand(doc, container, TAG_INSTANCE, { ...previous, id: entry.destination_instance_id,
+        layout: entry.source_layout_guid, sync: plan.sync_id, project: plan.project_directory ?? previous.project }));
+    tags.push(tagCommand(doc, container, TAG_PENDING, null));
+    executeAll(doc, tags);
+}
+
+const pendingMarks = doc => findTagged(doc, TAG_PENDING).map(({ tag }) => tag);
+
+/**
+ * Uma sincronização são vários passos no histórico. Se o utilizador anulou só alguns, anula os que faltam;
+ * sem isto, o que já estava escrito parecia trabalho dele. Devolve se teve de o fazer.
+ */
+function finishUndo(doc) {
+    let marks = pendingMarks(doc);
+    if (!marks.length)
+        return false;
+    while (marks.length) {
+        const position = doc.history.position, last = marks;
+        if (position > 0)
+            doc.undo();
+        if (doc.history.position >= position)
+            throw new Error('o documento foi guardado a meio de uma anulação; use Refazer até ao fim ou reponha a cópia de segurança');
+        marks = pendingMarks(doc);
+        if (marks.length < last.length && last.some(m => m.created && !marks.some(n => n.sync === m.sync)))
+            doc.undo(); // o contentor vazio, criado no passo anterior à marca
+    }
+    return true;
+}
+
+/** Aplica o plano todo ou nada. Devolve avisos. */
+function applyPlan(doc, plan) {
+    if (plan.document_uuid !== doc.persistentUuid)
+        throw new Error('o plano é de outro documento');
+    const position = doc.history.position, factory = new Factory(doc), containers = findContainers(doc);
+    try {
+        for (const entry of plan.instances)
+            applyInstance(factory, plan, entry, containers);
+    } catch (error) {
+        doc.history.position = position;
+        throw error;
+    }
+    return [...factory.warnings];
+}
+
+/** Dá identidade própria a cópias, que nascem com o ID do original. */
+function registerCopies(doc, containers) {
+    executeAll(doc, containers.map(({ node, tag }) =>
+        tagCommand(doc, node, TAG_INSTANCE, { ...tag, id: randomId(), from: tag.id })));
+    return containers.length;
+}
+
+function selectedContainers(doc) {
+    const selected = doc.selection.nodes.toArray();
+    const contains = (container, node) => {
+        for (let n = node; n; n = n.parent)
+            if (n.isSameNode(container))
+                return true;
+        return false;
+    };
+    return findContainers(doc).filter(({ node }) => selected.some(s => contains(node, s)));
+}
+
+// --- conversa com o motor --------------------------------------------------------------------
+
+const join = (folder, name) => folder.replace(/[\\/]+$/, '') + '\\' + name;
+
+function readJson(path) {
+    return JSON.parse(File.readAll(path).toString().replace(/^\uFEFF/, ''));
+}
+
+function writeJson(path, value) {
+    const temporary = `${path}.tmp`;
+    const file = File.create(temporary, 'wb');
+    file.writeString(JSON.stringify(value));
+    file.close();
+    if (FileSystemApi.exists(path))
+        FileSystemApi.remove(path);
+    FileSystemApi.rename(temporary, path);
+}
+
+/** Entrega um pedido ao motor e espera pela resposta com o mesmo ID. */
+function ask(project, request) {
+    const id = randomId().slice(5), reply = join(project, 'affinity\\reply.json');
+    writeJson(join(project, 'affinity\\request.json'), { request_id: id, ...request });
+    for (const start = Date.now(); Date.now() - start < REPLY_TIMEOUT_MS; Timer.sleep(200)) {
+        let answer = null;
+        try {
+            if (FileSystemApi.exists(reply))
+                answer = readJson(reply);
+        } catch {
+            continue; // apanhado a meio da troca de ficheiros
+        }
+        if (answer?.request_id === id)
+            return answer;
+    }
+    throw new Error('o motor não respondeu. Abra o Graphic Sync (graphicsync run) e tente de novo');
+}
+
+function askOk(project, request) {
+    const answer = ask(project, request);
+    if (answer.error) {
+        const error = new Error(answer.error.message);
+        error.code = answer.error.code;
+        throw error;
+    }
+    return answer;
+}
+
+// --- interface ---------------------------------------------------------------------------------
+
+function findProject(containers) {
+    for (const { tag } of containers)
+        if (tag.project && FileSystemApi.exists(join(tag.project, 'graphicsync.manifest.json')))
+            return tag.project;
+    Application.alert('Escolha o ficheiro graphicsync.manifest.json do projeto (pasta GraphicSync, ao lado do .pln).', 'Graphic Sync');
+    const path = Application.chooseFile();
+    if (!path)
+        return null;
+    if (!/[\\/]graphicsync\.manifest\.json$/i.test(path))
+        throw new Error('esse ficheiro não é um graphicsync.manifest.json');
+    return path.replace(/[\\/][^\\/]*$/, '');
+}
+
+function describePlan(plan) {
+    const lines = [];
+    for (const entry of plan.instances) {
+        const count = kind => entry.operations.filter(o => o.op === kind).length;
+        lines.push(`${entry.name}: ${count('create')} novos, ${count('update')} alterados, ${count('delete')} apagados`
+            + (entry.order ? ', nova ordem' : ''));
+    }
+    const section = (title, items) => {
+        if (items.length)
+            lines.push('', title, ...items.slice(0, 10).map(i => `• ${i}`), ...(items.length > 10 ? [`… e mais ${items.length - 10}`] : []));
+    };
+    section(`${plan.conflicts.length} conflito(s), que ficam como estão:`,
+        plan.conflicts.map(c => `${c.instance_name}: ${c.property} de ${c.object_id}`));
+    section('Avisos:', plan.warnings);
+    return lines;
+}
+
+function requestPlan(doc, project, place) {
+    finishUndo(doc);
+    const request = change => ({ action: 'plan', place, document_change: change, state: readState(doc) });
+    try {
+        return askOk(project, request(null)).plan;
+    } catch (error) {
+        if (error.code !== 'document_path_changed')
+            throw error;
+        if (Application.confirm('Este documento tem outro nome ou outra pasta desde a última sincronização.\n\n'
+            + 'É o MESMO documento, movido ou com nome novo?', 'Graphic Sync'))
+            return askOk(project, request('moved')).plan;
+        if (!Application.confirm('Então é uma CÓPIA, que passa a ser sincronizada em separado?', 'Graphic Sync'))
+            return null;
+        registerCopies(doc, findContainers(doc));
+        return askOk(project, request('copied')).plan;
+    }
+}
+
+function synchronise(doc, project, place) {
+    const plan = requestPlan(doc, project, place);
+    if (!plan)
+        return null;
+    const summary = describePlan(plan);
+    if (!plan.instances.length)
+        return ['Não há nada para atualizar.', ...summary];
+    if (!Application.confirm([...summary, '', 'Aplicar?'].join('\n'), 'Graphic Sync'))
+        return null;
+    const warnings = applyPlan(doc, plan);
+    askOk(project, { action: 'confirm', state: readState(doc) });
+    return ['Feito. Guarde o documento.', ...warnings];
+}
+
+function chooseAction(layouts) {
+    const actions = [
+        { label: 'Sincronizar este documento', run: (doc, project) => synchronise(doc, project, []) },
+        ...layouts.map(l => ({ label: `Colocar: ${l.id ? `${l.id} ` : ''}${l.name}`, run: (doc, project) => synchronise(doc, project, [l.guid]) })),
+        { label: 'Registar cópia (da seleção)', run: doc => {
+            const containers = selectedContainers(doc);
+            if (!containers.length)
+                throw new Error('selecione primeiro a cópia, no painel Camadas');
+            return [`${registerCopies(doc, containers)} cópia(s) registada(s). Já podem ser sincronizadas em separado.`];
+        } },
+    ];
+    const dialog = Dialog.create('Graphic Sync');
+    const combo = dialog.addColumn().addGroup('').addComboBox('Ação:', actions.map(a => a.label), 0);
+    return dialog.runModal().equals(DialogResult.Ok) ? actions[combo.selectedIndex] : null;
+}
+
+function main() {
+    try {
+        const doc = Document.current;
+        if (!doc)
+            throw new Error('abra primeiro um documento');
+        if (!doc.path)
+            throw new Error('guarde primeiro o documento');
+        const project = findProject(findContainers(doc));
+        if (!project)
+            return;
+        const catalogue = join(project, 'affinity\\layouts.json');
+        const action = chooseAction(FileSystemApi.exists(catalogue) ? readJson(catalogue).layouts : []);
+        const lines = action?.run(doc, project);
+        if (lines)
+            Application.alert(lines.join('\n'), 'Graphic Sync');
+    } catch (error) {
+        console.error(error.stack || String(error));
+        Application.alert(`Nada foi alterado no documento.\n\n${error.message || error}`, 'Graphic Sync');
+    }
+}
+
+module.exports = { main, applyPlan, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
+    multiply, orderMoves, readState, registerCopies, same };

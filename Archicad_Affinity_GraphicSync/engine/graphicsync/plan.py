@@ -11,11 +11,13 @@ from .jobs import needs_fallback
 from .store import now, read_json, write_json
 
 EXCHANGE_VERSION = "1"
+KEEP_PLANS = 50
 
 # Propriedade que o Adapter comunica -> propriedade da origem com que entra em conflito.
+# Mover, rodar ou escalar no Affinity não toca na geometria (TESTED no 3.3.4): os dois somam-se.
 LOCAL_TO_SOURCE = {
     "text.content": "text.content", "fill": "fill", "stroke": "stroke", "font": "font",
-    "geometry": "geometry", "transform": "geometry", "visibility": None, "opacity": None,
+    "geometry": "geometry", "transform": None, "visibility": None, "opacity": None,
 }
 OVERRIDE_TYPES = {
     "text.content": "text", "fill": "fill", "stroke": "stroke", "font": "text", "geometry": "geometry",
@@ -56,17 +58,41 @@ def check_state(state):
                     and isinstance(item.get("changed", {}), dict), "objeto mal formado")
 
 
-def find_document(project, state, document_path=None):
+def same_path(a, b):
+    """Compara caminhos do sistema onde corre o Affinity (Windows): sem maiúsculas nem tipo de barra."""
+    return a.replace("\\", "/").casefold() == b.replace("\\", "/").casefold()
+
+
+def find_document(project, state, document_path=None, change=None):
+    """Linha do documento. Guardar Como mantém o UUID (TESTED no 3.3.4), por isso conta também o caminho.
+
+    change: None, "moved" (mesmo documento noutro sítio) ou "copied" (cópia, já com instâncias próprias).
+    """
     persistent = state["document"]["persistent_uuid"]
-    row = project.find("destination_documents", affinity_persistent_uuid=persistent)
-    if row is None:
-        if not document_path:
-            raise GraphicSyncError(
-                "document_unknown", "Este documento Affinity ainda não está associado ao projeto; "
-                "indique o caminho dele com --document.")
-        row = {"destination_document_id": f"doc-{uuid.uuid4().hex[:16]}",
-               "affinity_persistent_uuid": persistent, "document_path": document_path}
-        project.manifest["destination_documents"].append(row)
+    path = state["document"].get("path") or document_path
+    if not path:
+        raise GraphicSyncError("document_unsaved", "Guarde primeiro o documento Affinity.")
+    rows = [d for d in project.manifest["destination_documents"] if d["affinity_persistent_uuid"] == persistent]
+    for row in rows:
+        if same_path(row["document_path"] or "", path):
+            return row
+    if rows and change == "moved":
+        if len(rows) > 1:
+            known = {i["destination_instance_id"]: i["destination_document_id"] for i in project.manifest["instances"]}
+            owners = {known.get(i["destination_instance_id"]) for i in state["instances"]}
+            rows = [d for d in rows if d["destination_document_id"] in owners]
+            if len(rows) != 1:
+                raise GraphicSyncError("document_ambiguous", "Não é possível saber qual das cópias foi movida.")
+        rows[0]["document_path"] = path
+        return rows[0]
+    if rows and change != "copied":
+        raise GraphicSyncError("document_path_changed", "O documento Affinity mudou de nome ou de pasta.")
+    if rows and any(project.find("instances", destination_instance_id=i["destination_instance_id"])
+                    for i in state["instances"]):
+        raise GraphicSyncError("copy_not_registered", "A cópia do documento ainda usa os IDs do original.")
+    row = {"destination_document_id": f"doc-{uuid.uuid4().hex[:16]}",
+           "affinity_persistent_uuid": persistent, "document_path": path}
+    project.manifest["destination_documents"].append(row)
     return row
 
 
@@ -74,15 +100,15 @@ def plan_path(project, sync_id):
     return project.internal / "plans" / f"{sync_id}.json"
 
 
-def make_plan(project, state, document_path=None, place=()):
+def make_plan(project, state, document_path=None, place=(), change=None):
     """Atualiza o manifesto com o que foi lido e devolve o plano (ainda por aplicar)."""
     check_state(state)
-    document = find_document(project, state, document_path)
+    document = find_document(project, state, document_path, change)
     project.manifest["affinity_version"] = state.get("affinity_version") or project.manifest["affinity_version"]
     sync_id = f"sync-{uuid.uuid4().hex}"
     plan = {
         "plan_version": EXCHANGE_VERSION, "sync_id": sync_id, "created_utc": now(),
-        "document_uuid": document["affinity_persistent_uuid"],
+        "document_uuid": document["affinity_persistent_uuid"], "project_directory": str(project.root),
         "destination_document_id": document["destination_document_id"],
         "instances": [], "conflicts": [], "warnings": [],
     }
@@ -114,6 +140,9 @@ def make_plan(project, state, document_path=None, place=()):
         plan["instances"].append(plan_new_instance(project, guid, warn))
     project.save()
     write_json(plan_path(project, sync_id), plan)
+    plans = sorted(plan_path(project, "x").parent.glob("sync-*.json"), key=lambda p: p.stat().st_mtime_ns)
+    for old in plans[:-KEEP_PLANS]:
+        old.unlink()
     return plan
 
 
@@ -312,6 +341,8 @@ def plan_update(plan, instance, item, scanned, revisions, overrides):
     if resets:
         operation["set"] = {**changes, **{k: content[k] for k in resets if k in content}}
         operation["reset"] = sorted(o["property"] for o in overrides if o["override_status"] == "reset")
+        if "transform" in operation["reset"]:
+            operation["current_geometry"] = content["geometry"]
     if "geometry" in operation["set"]:
         operation["previous_geometry"] = base["geometry"]
     return operation
@@ -354,8 +385,11 @@ def plan_new_instance(project, guid, warn):
     }
 
 
-def confirm_plan(project, state):
-    """Regista no manifesto um plano que o documento mostra ter sido aplicado."""
+def confirm_plan(project, state, late=False):
+    """Regista no manifesto os planos que o documento mostra terem sido aplicados.
+
+    late: a confirmação chega depois de o utilizador ter podido editar; o que falta foi apagado por ele.
+    """
     check_state(state)
     scanned = {i["destination_instance_id"]: i for i in state["instances"]}
     confirmed = []
@@ -372,7 +406,7 @@ def confirm_plan(project, state):
             if instance and instance.get("last_sync_id") == sync_id:
                 row = project.find("instances", destination_instance_id=entry["destination_instance_id"])
                 if row is None or row.get("last_sync_id") != sync_id:
-                    confirm_instance(project, plan, entry, instance, row, sync_id)
+                    confirm_instance(project, plan, entry, instance, row, sync_id, late)
                     confirmed.append(entry["destination_instance_id"])
     if confirmed:
         prune_removed(project)
@@ -381,7 +415,7 @@ def confirm_plan(project, state):
     return confirmed
 
 
-def confirm_instance(project, plan, entry, scanned, row, sync_id):
+def confirm_instance(project, plan, entry, scanned, row, sync_id, late):
     instance_id, guid = entry["destination_instance_id"], entry["source_layout_guid"]
     if row is None:
         row = {"destination_instance_id": instance_id, "source_layout_guid": guid,
@@ -390,8 +424,11 @@ def confirm_instance(project, plan, entry, scanned, row, sync_id):
                "deleted_object_ids": []}
         project.manifest["instances"].append(row)
     present = {o["source_object_id"]: o["applied_hash"] for o in scanned["objects"]}
-    expected = {o["object_id"] for o in entry["operations"] if o["op"] != "delete"}
-    if missing := expected - set(present):
+    expected = {o["object_id"]: o["hash"] for o in entry["operations"] if o["op"] != "delete"}
+    missing = {k: v for k, v in expected.items() if k not in present}
+    if late:
+        present.update(missing)
+    elif missing:
         raise GraphicSyncError("apply_incomplete", f"'{entry['name']}': faltam {len(missing)} objetos do plano. "
                                "Anule a sincronização no Affinity e tente de novo.")
     z = {o["source_object_id"]: o["source_properties"]["z"] for o in project.objects(guid)}

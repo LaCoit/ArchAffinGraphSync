@@ -15,7 +15,7 @@ const { FillDescriptor } = require('/fills.js');
 const { Curve, PolyCurve, Rectangle } = require('/geometry.js');
 const { LineStyleDescriptor } = require('/linestyle.js');
 const { ArtTextNodeDefinition, ContainerNodeDefinition, PolyCurveNodeDefinition } = require('/nodes.js');
-const { Selection } = require('/selections.js');
+const { Selection, TextSelection } = require('/selections.js');
 const { StoryBuilder } = require('/storybuilder.js');
 
 const KEY_INSTANCE = 'graphicsync.instance_id';
@@ -125,9 +125,14 @@ function runWriteTests() {
     });
     test('5 alterar texto só na cópia', () => {
         const text = childWithId(b, 'texto');
-        doc.executeCommand(DocumentCommand.createSetText(Selection.create(doc, text), 'Kitchen'));
-        expect(childWithId(b, 'texto').text.includes('Kitchen'), 'a cópia não mudou');
-        expect(childWithId(a, 'texto').text.includes('Cozinha'), 'o original mudou');
+        // Sem o intervalo do texto todo, createSetText acrescenta em vez de substituir.
+        const range = text.storyInterface.storyRange;
+        range.end = text.storyInterface.story.length;
+        const selection = Selection.create(doc, text);
+        selection.addSubSelectionForNode(text, TextSelection.create([range]));
+        doc.executeCommand(DocumentCommand.createSetText(selection, 'Kitchen'));
+        expect(childWithId(b, 'texto').text === 'Kitchen', `na cópia ficou "${childWithId(b, 'texto').text}"`);
+        expect(childWithId(a, 'texto').text === 'Cozinha', 'o original mudou');
     });
     test('6 mudar a ordem', () => {
         const before = objectIds(a);

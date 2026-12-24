@@ -1,0 +1,290 @@
+"""Teste de integração no Affinity real: motor -> plano -> script -> documento -> motor.
+
+    python affinity/tests/run_in_affinity.py [--keep]
+
+Precisa do Affinity aberto com o MCP ativo e com acesso à Área de Trabalho. Cria documentos novos
+(graphicsync-teste*.af na Área de Trabalho) e não toca nos que estiverem abertos.
+"""
+import argparse
+import json
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "engine")]
+
+from affinity_mcp import Affinity  # noqa: E402
+from graphicsync import plan as planning  # noqa: E402
+from graphicsync.exchange import import_pdf  # noqa: E402
+from graphicsync.store import Project  # noqa: E402
+from tests import samples  # noqa: E402
+
+ADAPTER = (HERE.parent / "graphicsync.js").read_text(encoding="utf-8")
+MARK = "@@RESULTADO@@"
+SHAPES = """0.9 0.2 0.1 rg 420 420 120 80 re 450 440 60 40 re f*
+0.1 0.6 0.2 rg 580 420 120 80 re 610 440 60 40 re f
+0 0 0.8 RG 6 w 1 J 1 j 420 330 m 480 390 l 540 330 l S 0 J 0 j
+q 0.866 0.5 -0.5 0.866 600 300 cm BT /F1 20 Tf 0.5 0 0.5 rg 0 0 Td (Rodado 12) Tj ET Q
+BT /F1 14 Tf 80 Tz 0 0 0 rg 420 280 Td (Estreito) Tj 100 Tz ET"""
+
+
+def sheet(*parts):
+    return samples.sheet("\n".join(parts))
+
+
+FIRST = [samples.HATCH, samples.WALL, samples.DOOR, samples.label("Cozinha"), SHAPES]
+
+
+class Session:
+    def __init__(self, folder):
+        self.affinity, self.root = Affinity(), Path(folder) / "GraphicSync"
+        self.root.mkdir()
+        self.pdf = Path(folder) / "Planta.pdf"
+        self.failures = 0
+
+    def js(self, body):
+        """Corre `body` com o script carregado. `body` devolve um valor convertível em JSON."""
+        output = self.affinity.run(
+            f"{ADAPTER}\nconst G = module.exports;\nconst result = (() => {{ {body} }})();\n"
+            f"console.log('{MARK}' + JSON.stringify(result ?? null) + '{MARK}');")
+        if output.count(MARK) != 2:
+            raise RuntimeError(output)
+        return json.loads(output.split(MARK)[1])
+
+    def publish(self, *parts):
+        data = sheet(*parts)
+        self.pdf.write_bytes(data)
+        import_pdf(self.root, self.pdf)
+        return data
+
+    @property
+    def project(self):
+        return Project(self.root).load()
+
+    @property
+    def layout(self):
+        return self.project.manifest["layouts"][0]["source_layout_guid"]
+
+    def state(self):
+        return self.js("G.finishUndo(Document.current); return G.readState(Document.current);")
+
+    def plan(self, **kwargs):
+        return planning.make_plan(self.project, self.state(), **kwargs)
+
+    def apply(self, plan):
+        return self.js(f"return G.applyPlan(Document.current, {json.dumps(plan)});")
+
+    def sync(self, **kwargs):
+        plan = self.plan(**kwargs)
+        if plan["instances"]:
+            self.warnings = self.apply(plan)
+            planning.confirm_plan(self.project, self.state())
+        return plan
+
+    def id_of(self, text=None, index=None):
+        objects = [o for o in self.project.objects(self.layout) if o["status"] != "removed"]
+        return next(o["source_object_id"] for i, o in enumerate(objects)
+                    if i == index or (text and o["source_properties"].get("text") == text))
+
+    def image(self):
+        return self.affinity.render(self.js("return Document.current.sessionUuid;"))
+
+    def check(self, name, condition, detail=""):
+        self.failures += not condition
+        print(f"{'OK    ' if condition else 'FALHA '} {name}{f': {detail}' if detail else ''}", flush=True)
+
+
+CLOSE_TESTS = """for (const doc of Document.all)
+    if (doc.path && doc.title.startsWith('graphicsync-teste')) { doc.save(); doc.close(); }"""
+
+NEW_DOCUMENT = """
+const { NewDocumentOptions } = require('/document.js'); const { UnitType } = require('/units.js');
+const options = NewDocumentOptions.createDefault();
+options.dpi = 300; options.units = UnitType.Millimetre; options.width = 297; options.height = 210;
+const doc = Document.create(options);
+doc.saveAs(Application.userDesktopPath + '\\\\graphicsync-teste.af');
+return doc.path;"""
+
+NODE = """const doc = Document.current; const all = G.findContainers(doc);
+const find = (id, c = 0) => all[c].objects.find(o => o.tag.id === id).node;
+const at = (x, y) => Transform.createTranslate(x * doc.dpi / 25.4, y * doc.dpi / 25.4);"""
+
+
+def image_difference(data, jpeg):
+    """Fração de píxeis claramente diferentes entre o PDF e a imagem do Affinity, com 1 px de folga."""
+    import io
+    import numpy as np
+    import pypdfium2 as pdfium
+    from PIL import Image, ImageFilter
+    shot = Image.open(io.BytesIO(jpeg)).convert("L")
+    page = pdfium.PdfDocument(data)[0]
+    reference = page.render(scale=shot.width / page.get_width()).to_pil().convert("L").resize(shot.size)
+    a, b = shot.filter(ImageFilter.GaussianBlur(1.2)), reference.filter(ImageFilter.GaussianBlur(1.2))
+    return float((abs(np.asarray(a, dtype=int) - np.asarray(b, dtype=int)) > 60).mean())
+
+
+def run(session):
+    s, check = session, session.check
+    path = s.js(NEW_DOCUMENT)
+    first = s.publish(*FIRST)
+    s.sync(place=[s.layout])
+    check("colocar Layout", s.plan()["instances"] == [], f"{len(s.state()['instances'][0]['objects'])} objetos")
+    difference = image_difference(first, s.image())
+    check("aspeto igual ao PDF", difference < 0.01, f"{difference:.2%} dos píxeis diferentes; avisos {s.warnings}")
+
+    state = s.js("const d = Document.current; const p = d.path; d.save(); d.close(); Document.load(p);"
+                 " return G.readState(Document.current);")
+    check("guardar e reabrir não parece alteração",
+          state["document"]["path"] == path and not any(o["changed"] for o in state["instances"][0]["objects"]),
+          str([o["changed"] for o in state["instances"][0]["objects"] if o["changed"]][:2]))
+
+    # O utilizador trabalha: pinta, move tudo, junta um objeto seu, agrupa e apaga.
+    label, rotated, narrow, wall = s.id_of("Cozinha"), s.id_of("Rodado 12"), s.id_of("Estreito"), s.id_of(index=1)
+    s.js(NODE + f"""
+        const red = FillDescriptor.createSolid(Colour.createRGBA8({{r: 255, g: 0, b: 0, alpha: 255}}), BlendMode.Normal);
+        const pick = n => Selection.create(doc, n);
+        doc.executeCommand(DocumentCommand.createFormatText(pick(find('{label}')), StoryDelta.createBrushFill(red)));
+        doc.executeCommand(DocumentCommand.createTransform(pick(all[0].node), at(10, 5)));
+        doc.executeCommand(DocumentCommand.createTransform(pick(find('{rotated}')), at(3, 0)));
+        doc.executeCommand(DocumentCommand.createDeleteSelection(pick(find('{narrow}'))));
+        doc.executeCommand(DocumentCommand.createSetOpacity(pick(find('{wall}')), 0.5));
+        const builder = CurveBuilder.create(); builder.beginXY(50, 50); builder.lineToXY(900, 400);
+        const poly = PolyCurve.create(); poly.addCurve(builder.createCurve());
+        const add = AddChildNodesCommandBuilder.create(); add.setInsertionTarget(all[0].node);
+        const mine = PolyCurveNodeDefinition.create(poly, FillDescriptor.createNone(), red, LineStyleDescriptor.createDefault(9), FillDescriptor.createNone());
+        mine.userDescription = 'MANUAL'; add.addNode(mine);
+        doc.executeCommand(add.createCommand(false, NodeChildType.Main));""")
+    changed = {o["source_object_id"]: sorted(o["changed"]) for o in s.state()["instances"][0]["objects"]}
+    check("alterações locais detetadas", changed.get(label) == ["fill"] and changed.get(wall) == ["opacity"]
+          and changed.get(rotated) == ["transform"] and narrow not in changed, json.dumps(list(changed.values())))
+    boxes = s.js(NODE + f"const b = find('{rotated}').spreadBaseBox, k = doc.dpi / 25.4; return [b.x / k, b.y / k];")
+
+    # A origem muda: texto, geometria, um objeto novo no meio e um rodado que mudou de sítio.
+    before = {o["source_object_id"] for o in s.state()["instances"][0]["objects"]}
+    second = [samples.HATCH, samples.WALL.replace("300 250 l 100 250", "300 270 l 100 270"),
+              "0 0.5 0.5 RG 3 w 120 120 m 280 120 l S", samples.DOOR, samples.label("Sala de estar"),
+              SHAPES.replace("600 300 cm", "620 310 cm")]
+    s.publish(*second)
+    plan = s.sync()
+    operations = {o["object_id"]: o for o in plan["instances"][0]["operations"]}
+    check("plano só com o que mudou", plan["conflicts"] == [] and sorted(o["op"] for o in operations.values())
+          == ["create", "update", "update", "update"], ", ".join(o["op"] for o in operations.values()))
+    result = s.js(NODE + f"""
+        const box = n => {{ const b = n.spreadBaseBox, k = doc.dpi / 25.4; return [b.x / k, b.y / k, b.width / k, b.height / k]; }};
+        return {{ text: find('{label}').text, ids: all[0].objects.map(o => o.tag.id), opacity: find('{wall}').globalOpacity,
+            wall: box(find('{wall}')), rotated: box(find('{rotated}')),
+            manual: all[0].node.children.toArray().filter(n => n.userDescription === 'MANUAL').length,
+            fill: find('{label}').storyInterface.story.getGlyphAtts(0).brushFill.fill.colour.rgba8 }};""")
+    check("texto atualizado, cor do utilizador mantida", result["text"] == "Sala de estar" and result["fill"]["r"] == 255)
+    check("geometria nova no sítio onde o utilizador a pôs",
+          abs(result["wall"][0] - (100 / 72 * 25.4 + 10)) < 0.6 and abs(result["wall"][3] - 170 / 72 * 25.4) < 0.6
+          and abs(result["opacity"] - 0.5) < 0.01, f"caixa {[round(v, 2) for v in result['wall']]}")
+    moved = [b - a for a, b in zip(boxes, result["rotated"])]
+    check("deslocamento da origem soma-se ao do utilizador", abs(moved[0] - 20 / 72 * 25.4) < 0.1 and abs(moved[1] + 10 / 72 * 25.4) < 0.1,
+          f"{[round(v, 2) for v in moved]} mm")
+    check("objeto manual e apagado respeitados", result["manual"] == 1 and narrow not in result["ids"])
+    source = [o["source_object_id"] for o in s.project.objects(s.layout) if o["source_object_id"] != narrow]
+    check("objeto novo na ordem certa", result["ids"] == source and len(set(source) - before) == 1)
+    check("segunda sincronização sem nada a fazer", s.plan()["instances"] == [])
+
+    # Conflito, decisão e reposição.
+    s.js(NODE + f"doc.executeCommand(DocumentCommand.createSetText(wholeText(doc, find('{label}')), 'Living'));")
+    third = [p.replace("Sala de estar", "Quarto") for p in second]
+    s.publish(*third)
+    plan = s.sync()
+    instance = s.state()["instances"][0]["destination_instance_id"]
+    check("conflito não altera nada", [c["property"] for c in plan["conflicts"]] == ["text.content"]
+          and s.js(NODE + f"return find('{label}').text;") == "Living")
+    planning.resolve_conflict(s.project, instance, label, "source")
+    s.sync()
+    check("aceitar a origem", s.js(NODE + f"return find('{label}').text;") == "Quarto" and s.plan()["instances"] == [])
+    planning.reset_override(s.project, instance, label)
+    planning.reset_override(s.project, instance, rotated)
+    planning.reset_override(s.project, instance, wall)
+    planning.restore_deleted(s.project, instance, narrow)
+    s.sync()
+    changed = {o["source_object_id"]: sorted(o["changed"]) for o in s.state()["instances"][0]["objects"]}
+    check("repor cor, posição, opacidade e apagado", not any(changed.get(i, ["?"]) for i in (label, rotated, wall, narrow)),
+          str({i: changed.get(i, "?") for i in (label, rotated, wall, narrow)}))
+
+    # Tudo ou nada, e anular.
+    count = s.js("return Document.current.history.position;")
+    s.publish(*[p.replace("Quarto", "Hall") for p in third])
+    plan = s.plan()
+    broken = json.loads(json.dumps(plan))
+    broken["instances"][0]["operations"].append(
+        {"op": "create", "object_id": "x", "hash": "x", "after": None, "source": {"type": "path", "commands": [["?"]], "fill": None, "stroke": None}})
+    try:
+        s.apply(broken)
+        check("falha a meio", False, "devia ter falhado")
+    except RuntimeError:
+        check("falha a meio repõe o documento", s.js(NODE + f"return find('{label}').text;") == "Quarto"
+              and s.js("return Document.current.history.position;") == count)
+    plan = s.sync()
+    s.js("Document.current.undo(); return null;")
+    recovered = s.sync()
+    changed = [o["changed"] for o in s.state()["instances"][0]["objects"] if o["changed"]]
+    check("anular não estraga a sincronização seguinte",
+          s.js(NODE + f"return find('{label}').text;") == "Hall" and s.plan()["instances"] == [],
+          str(changed))
+    check("anular não cria edições locais falsas", changed == [])
+    children = "return G.findContainers(Document.current)[0].node.children.toArray().length;"
+    total = s.js(children)
+    s.publish("1 0 0 RG 2 w 20 20 m 60 20 l S", *[p.replace("Quarto", "Hall") for p in third])
+    s.sync()
+    s.js("Document.current.undo(); return null;")
+    s.state()
+    undone = s.js(children)
+    s.sync()
+    check("anular uma criação não deixa restos", (undone, s.js(children)) == (total, total + 1), f"{total} -> {undone} -> {s.js(children)}")
+
+    # Cópia manual (Ctrl+J) e cópia do ficheiro.
+    s.js(NODE + "all[0].node.duplicate();")
+    plan = s.plan()
+    check("cópia por registar é bloqueada", plan["instances"] == [] and "Registar" in " ".join(plan["warnings"]))
+    s.js(NODE + "G.registerCopies(doc, [all[1]]);")
+    copies = s.state()["instances"]
+    s.publish(*[p.replace("Quarto", "Hall 2") for p in third])
+    plan = s.sync()
+    check("cópia registada sincroniza em separado", len(plan["instances"]) == 2
+          and len({c["destination_instance_id"] for c in copies}) == 2 and s.plan()["instances"] == [])
+
+
+def stress(session, count=3000):
+    session.js(NEW_DOCUMENT.replace("graphicsync-teste", "graphicsync-teste-grande"))
+    lines = [f"0 G 0.3 w {20 + i % 100 * 8} {20 + i // 100 * 17} m {26 + i % 100 * 8} {30 + i // 100 * 17} l S" for i in range(count)]
+    session.publish(*lines)
+    start = time.time()
+    session.sync(place=[session.layout])
+    placed = time.time() - start
+    start = time.time()
+    empty = session.plan()["instances"] == []
+    session.check(f"{count} objetos", empty, f"colocar {placed:.1f} s, verificar {time.time() - start:.1f} s")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
+    parser.add_argument("--only", choices=("cycle", "stress"))
+    args = parser.parse_args()
+    failures = 0
+    for name, test in (("cycle", run), ("stress", stress)):
+        if args.only not in (None, name):
+            continue
+        with tempfile.TemporaryDirectory() as folder:
+            session = Session(folder)
+            session.js(CLOSE_TESTS)
+            try:
+                test(session)
+            finally:
+                if not args.keep:
+                    session.js(CLOSE_TESTS)
+            failures += session.failures
+    print("tudo certo" if not failures else f"{failures} falha(s)")
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

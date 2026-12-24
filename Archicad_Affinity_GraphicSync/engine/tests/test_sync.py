@@ -1,5 +1,7 @@
 """Regressão do ciclo completo: job → manifesto → plano → documento → confirmação."""
+import contextlib
 import copy
+import io
 import json
 import os
 import shutil
@@ -9,8 +11,10 @@ from pathlib import Path
 
 from graphicsync import GraphicSyncError
 from graphicsync import plan as planning
+from graphicsync.cli import main
+from graphicsync.exchange import answer_request, import_pdf, pending_jobs, run_job
 from graphicsync.jobs import accept_ambiguous, process_job
-from graphicsync.store import KEEP_BACKUPS, Project
+from graphicsync.store import KEEP_BACKUPS, Project, write_json
 from tests import samples
 
 LAYOUT = "11111111-1111-1111-1111-111111111111"
@@ -23,11 +27,12 @@ class FakeDocument:
 
     def __init__(self):
         self.instances = {}
+        self.path = "C:\\Obra\\prancha.af"
 
     def state(self):
         return {
             "state_version": "1", "affinity_version": "3.3.4",
-            "document": {"persistent_uuid": "doc-uuid", "title": "Prancha"},
+            "document": {"persistent_uuid": "doc-uuid", "title": "Prancha", "path": self.path},
             "instances": [copy.deepcopy(i) for i in self.instances.values()],
         }
 
@@ -39,6 +44,11 @@ class FakeDocument:
                 "created_from_instance_id": None, "last_sync_id": None, "objects": []})
             objects = instance["objects"]
             assert [o["source_object_id"] for o in objects] == entry["base_object_ids"]
+            if entry["order"]:
+                rank = {k: i for i, k in enumerate(entry["order"])}
+                managed = iter(sorted((o for o in objects if o["source_object_id"] in rank),
+                                      key=lambda o: rank[o["source_object_id"]]))
+                objects[:] = [next(managed) if o["source_object_id"] in rank else o for o in objects]
             for op in entry["operations"]:
                 ids = [o["source_object_id"] for o in objects]
                 if op["op"] == "create":
@@ -51,11 +61,6 @@ class FakeDocument:
                     item["applied_hash"] = op["hash"]
                     for name in op.get("reset", []):
                         item["changed"].pop(name, None)
-            if entry["order"]:
-                rank = {k: i for i, k in enumerate(entry["order"])}
-                managed = iter(sorted((o for o in objects if o["source_object_id"] in rank),
-                                      key=lambda o: rank[o["source_object_id"]]))
-                instance["objects"] = [next(managed) if o["source_object_id"] in rank else o for o in objects]
             instance["last_sync_id"] = plan["sync_id"]
 
     def object(self, instance_id, object_id):
@@ -103,7 +108,7 @@ class SyncCase(unittest.TestCase):
         return Project(self.root).load()
 
     def make(self, **kwargs):
-        return planning.make_plan(self.project, self.document.state(), "prancha.af", **kwargs)
+        return planning.make_plan(self.project, self.document.state(), **kwargs)
 
     def sync(self, **kwargs):
         plan = self.make(**kwargs)
@@ -226,9 +231,10 @@ class PlanTests(SyncCase):
         self.assertEqual(self.document.ids(instance), [o["source_object_id"] for o in self.project.objects(LAYOUT)])
         self.assertEqual(self.make()["instances"], [])
 
-    def test_unknown_document_needs_a_path(self):
+    def test_unsaved_document_is_refused(self):
         self.publish(samples.plan())
-        self.assertCode("document_unknown", planning.make_plan, self.project, self.document.state())
+        self.document.path = None
+        self.assertCode("document_unsaved", planning.make_plan, self.project, self.document.state())
 
     def test_update_touches_only_what_changed(self):
         self.place()
@@ -388,6 +394,56 @@ class PlanTests(SyncCase):
         self.assertEqual(operations, [])
         self.assertIn("duplicados", plan["warnings"][0])
 
+    def test_local_move_adds_up_with_source_geometry(self):
+        instance, text = self.place(), self.find("text")
+        for item in self.document.instances[instance]["objects"]:
+            item["changed"] = {"transform": [1, 0, 50, 0, 1, 0]}
+        self.publish(samples.sheet("\n".join([samples.HATCH, samples.WALL, samples.DOOR,
+                                              samples.label("Cozinha", x=160)])))
+        plan = self.sync()
+        (operation,) = plan["instances"][0]["operations"]
+        self.assertEqual((plan["conflicts"], operation["object_id"], list(operation["set"])), ([], text, ["geometry"]))
+        self.assertNotEqual(operation["previous_geometry"], operation["set"]["geometry"])
+        planning.reset_override(self.project, instance, text, "transform")
+        (operation,) = self.make()["instances"][0]["operations"]
+        self.assertEqual((operation["reset"], operation["set"]), (["transform"], {}))
+        self.assertIn("x", operation["current_geometry"])
+
+    def test_moved_document(self):
+        self.place()
+        self.document.path = "c:/obra/PRANCHA.af"
+        self.assertEqual(self.make()["instances"], [])
+        self.document.path = "C:\\Obra\\novo nome.af"
+        self.assertCode("document_path_changed", self.make)
+        self.assertEqual(self.make(change="moved")["instances"], [])
+        self.assertEqual(self.make()["instances"], [])
+
+    def test_copied_document_is_independent(self):
+        instance, text = self.place(), self.find("text")
+        original = copy.deepcopy(self.document)
+        self.document.path = "C:\\Obra\\copia.af"
+        self.assertCode("copy_not_registered", self.make, change="copied")
+        twin = self.document.instances.pop(instance)
+        twin.update(destination_instance_id="inst-copia", created_from_instance_id=instance)
+        self.document.instances["inst-copia"] = twin
+        self.assertEqual(self.make(change="copied")["instances"], [])
+        self.publish(samples.plan("Sala"))
+        self.assertEqual([e["destination_instance_id"] for e in self.sync()["instances"]], ["inst-copia"])
+        self.document = original
+        plan = self.sync()
+        self.assertEqual([e["destination_instance_id"] for e in plan["instances"]], [instance])
+        self.assertEqual({i["instance_state"] for i in self.project.manifest["instances"]}, {"linked"})
+        self.assertNotIn(text, self.project.instance(instance)["deleted_object_ids"])
+
+    def test_late_confirmation_keeps_user_deletes(self):
+        self.publish(samples.plan())
+        self.document.apply(self.make(place=[LAYOUT]))
+        (instance,) = self.document.instances
+        removed = self.document.instances[instance]["objects"].pop()["source_object_id"]
+        planning.confirm_plan(self.project, self.document.state(), late=True)
+        self.assertEqual(self.make()["instances"], [])
+        self.assertEqual(self.project.instance(instance)["deleted_object_ids"], [removed])
+
     def test_incomplete_apply_is_refused(self):
         self.publish(samples.plan())
         plan = self.make(place=[LAYOUT])
@@ -400,7 +456,7 @@ class PlanTests(SyncCase):
         self.publish(samples.plan())
         for state in ({}, {"state_version": "1"}, {"state_version": "1", "document": {"persistent_uuid": "x"},
                                                    "instances": [{"objects": []}]}):
-            self.assertCode("state_invalid", planning.make_plan, self.project, state, "x.af")
+            self.assertCode("state_invalid", planning.make_plan, self.project, state)
 
     def test_ambiguous_objects_wait_for_the_user(self):
         def labels(*places):
@@ -415,6 +471,81 @@ class PlanTests(SyncCase):
         accept_ambiguous(self.project, LAYOUT)
         self.sync()
         self.assertEqual([o for o in self.project.objects(LAYOUT) if o["status"] == "unresolved"], [])
+
+
+class ExchangeTests(SyncCase):
+    def request(self, request_id="r1", **values):
+        write_json(self.root / "affinity" / "request.json",
+                   {"request_id": request_id, "state": self.document.state(), **values})
+        return answer_request(self.root)
+
+    def test_whole_cycle_through_files(self):
+        path = self.job({LAYOUT: samples.plan()})
+        self.assertEqual(pending_jobs(self.root), [path])
+        run_job(path)
+        self.assertFalse(path.parent.exists())
+        layouts = json.loads((self.root / "affinity" / "layouts.json").read_text(encoding="utf-8"))["layouts"]
+        self.assertEqual(layouts, [{"guid": LAYOUT, "id": "A.01", "name": "Planta"}])
+        plan = self.request(action="plan", place=[LAYOUT])["plan"]
+        self.document.apply(plan)
+        reply = self.request("r2", action="confirm")
+        self.assertEqual(reply["confirmed"], list(self.document.instances))
+        self.assertIsNone(answer_request(self.root), "o mesmo pedido não se responde duas vezes")
+        self.assertEqual(self.request("r3", action="plan")["plan"]["instances"], [])
+
+    def test_lost_confirmation_is_recovered(self):
+        self.publish(samples.plan())
+        self.document.apply(self.request(action="plan", place=[LAYOUT])["plan"])
+        self.assertEqual(self.request("r2", action="plan")["plan"]["instances"], [])
+        self.assertEqual(len(self.project.manifest["instances"]), 1)
+
+    def test_document_is_backed_up_before_changes(self):
+        self.publish(samples.plan())
+        document = self.root.parent / "prancha.af"
+        document.write_bytes(b"conteudo")
+        self.document.path = str(document)
+        self.assertEqual(self.request(action="plan", place=[LAYOUT])["plan"]["warnings"], [])
+        (copy_,) = (self.root / ".graphicsync" / "backups" / "affinity").iterdir()
+        self.assertEqual(copy_.read_bytes(), b"conteudo")
+
+    def test_bad_requests_get_an_answer(self):
+        self.publish(samples.plan())
+        self.assertEqual(self.request("a", action="apagar")["error"]["code"], "request_invalid")
+        self.assertEqual(self.request("b", action="plan", place="x")["error"]["code"], "request_invalid")
+        self.assertEqual(self.request("c", action="plan", place=["nada"])["error"]["code"], "layout_unknown")
+        self.document.path = None
+        self.assertEqual(self.request("d", action="plan")["error"]["code"], "document_unsaved")
+
+    def test_failed_job_is_kept_and_not_repeated(self):
+        path = self.job({LAYOUT: b"lixo"})
+        self.assertEqual(run_job(path)["status"], "failed")
+        self.assertTrue(path.exists())
+        self.assertEqual(pending_jobs(self.root), [])
+
+    def test_import_without_addon(self):
+        pdf = self.root.parent / "Planta piso 1.pdf"
+        pdf.write_bytes(samples.plan())
+        self.assertEqual(len(import_pdf(self.root, pdf)["changed_layouts"]), 1)
+        pdf.write_bytes(samples.plan("Sala"))
+        self.assertEqual(len(import_pdf(self.root, pdf)["changed_layouts"]), 1)
+        self.assertEqual(len(self.project.manifest["layouts"]), 1)
+        import_pdf(self.root, pdf, "Outra")
+        self.assertEqual(len(self.project.manifest["layouts"]), 2)
+
+    def test_command_line(self):
+        pdf = self.root.parent / "Planta.pdf"
+        pdf.write_bytes(samples.plan())
+        root = str(self.root)
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["import", root, str(pdf)]), 0)
+            self.assertEqual(main(["run", root, "--once"]), 0)
+            self.assertEqual(main(["status", root]), 0)
+            self.assertEqual(main(["validate", str(self.root / "graphicsync.manifest.json")]), 0)
+            self.assertEqual(main(["compare", str(pdf), str(pdf)]), 0)
+            self.assertEqual(main(["detach", root, "nada"]), 2)
+            self.assertEqual(main(["rollback", str(self.root.parent)]), 2)
+        self.assertIn("4 objetos", out.getvalue())
+        self.assertIn("Instância desconhecida", err.getvalue())
 
 
 if __name__ == "__main__":
