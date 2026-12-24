@@ -6,7 +6,6 @@
 // Se tiver, só lê: serve para verificar guardar/reabrir, duplicação manual e Guardar Como.
 // Nunca escreve num documento do utilizador. Instruções: README.md nesta pasta.
 
-const { DocumentCommandApi } = require('affinity:dom');
 const { Application } = require('/application.js');
 const { SVG11 } = require('/colours.js');
 const { BlendMode } = require('/common.js');
@@ -27,7 +26,7 @@ const ID_B = 'SPIKE-INST-B';
 
 function setTag(doc, node, key, value) {
     const selection = Selection.create(doc, node);
-    doc.executeCommand(new DocumentCommand(DocumentCommandApi.createSetTagValueForKeyCommand(selection.handle, key, value)));
+    doc.executeCommand(DocumentCommand.createSetTagValueForKey(selection, key, value));
 }
 
 function getTag(node, key) {
@@ -92,7 +91,8 @@ function runWriteTests() {
         }
     };
 
-    const preset = DocumentPreset.all.toArray().find(p => p.name.includes('A4')) || DocumentPreset.all.toArray()[0];
+    const presets = DocumentPreset.all;
+    const preset = presets.find(p => p.name.includes('A4')) || presets[0];
     const doc = Document.createFromPreset(preset, true);
     let a, b, replaced = false;
 
