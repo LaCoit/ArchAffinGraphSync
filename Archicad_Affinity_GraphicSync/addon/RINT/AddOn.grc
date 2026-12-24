@@ -6,5 +6,17 @@
 }
 
 'STR#' ID_ADDON_MENU "Menu" {
-/* [  1] */		"Graphic Sync: publicar Layouts ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET ^10001"
+/* [   ] */		"Graphic Sync"
+/* [  1] */		"Publicar Layouts... ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET ^10001"
+}
+
+'STR#' ID_ADDON_MENU_FILES "Menu: ficheiros" {
+/* [   ] */		"Graphic Sync"
+/* [  1] */		"Abrir a pasta GraphicSync ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
+/* [  2] */		"Ver o registo da última publicação ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
+}
+
+'STR#' ID_ADDON_MENU_HELP "Menu: ajuda" {
+/* [   ] */		"Graphic Sync"
+/* [  1] */		"Como usar... ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
 }

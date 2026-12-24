@@ -57,6 +57,17 @@ static Job SampleJob ()
 	return job;
 }
 
+static void TestLayoutName ()
+{
+	CHECK (LayoutNameWithoutId ("A.01.1.1 MEP - Basement", "A.01.1.1") == "MEP - Basement");
+	CHECK (LayoutNameWithoutId ("MEP - Basement", "A.01.1.1") == "MEP - Basement");
+	CHECK (LayoutNameWithoutId ("A.01.10 Corte", "A.01.1") == "A.01.10 Corte");
+	CHECK (LayoutNameWithoutId ("A.01", "A.01") == "A.01");
+	CHECK (LayoutNameWithoutId ("A.01 ", "A.01") == "A.01 ");
+	CHECK (LayoutNameWithoutId ("A.01  ", "A.01") == "A.01  ");
+	CHECK (LayoutNameWithoutId ("Planta", "") == "Planta");
+}
+
 static void TestGuid ()
 {
 	CHECK (NormalizeGuid ("{11111111-2222-3333-4444-55555555AAAA}") == GuidA);
@@ -218,6 +229,7 @@ int main ()
 	fs::create_directories (root);
 	try {
 		TestGuid ();
+		TestLayoutName ();
 		TestResolveLayout ();
 		TestJson ();
 		TestValidation ();

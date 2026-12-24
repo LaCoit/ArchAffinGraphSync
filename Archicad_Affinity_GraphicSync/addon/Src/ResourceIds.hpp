@@ -3,5 +3,7 @@
 
 #define ID_ADDON_INFO		32000
 #define ID_ADDON_MENU		32500
+#define ID_ADDON_MENU_FILES	32501
+#define ID_ADDON_MENU_HELP	32502
 
 #endif

@@ -6,8 +6,23 @@
 
 static GSErrCode MenuCommandHandler (const API_MenuParams* menuParams)
 {
-	if (menuParams->menuItemRef.menuResID == ID_ADDON_MENU && menuParams->menuItemRef.itemIndex == 1)
-		GraphicSync::RunPublishCommand ();
+	const short item = menuParams->menuItemRef.itemIndex;
+	switch (menuParams->menuItemRef.menuResID) {
+		case ID_ADDON_MENU:
+			if (item == 1)
+				GraphicSync::RunPublishCommand ();
+			break;
+		case ID_ADDON_MENU_FILES:
+			if (item == 1)
+				GraphicSync::OpenProjectFolder ();
+			else if (item == 2)
+				GraphicSync::OpenLastReport ();
+			break;
+		case ID_ADDON_MENU_HELP:
+			if (item == 1)
+				GraphicSync::ShowHelp ();
+			break;
+	}
 	return NoError;
 }
 
@@ -22,13 +37,24 @@ API_AddonType CheckEnvironment (API_EnvirParams* envir)
 
 GSErrCode RegisterInterface (void)
 {
-	return ACAPI_MenuItem_RegisterMenu (ID_ADDON_MENU, 0, MenuCode_Tools, MenuFlag_Default);
+	// MenuCode_UserDef: menu próprio na barra; o título é o primeiro texto de cada recurso.
+	GSErrCode err = ACAPI_MenuItem_RegisterMenu (ID_ADDON_MENU, 0, MenuCode_UserDef, MenuFlag_Default);
+	if (err == NoError)
+		err = ACAPI_MenuItem_RegisterMenu (ID_ADDON_MENU_FILES, 0, MenuCode_UserDef, MenuFlag_SeparatorBefore);
+	if (err == NoError)
+		err = ACAPI_MenuItem_RegisterMenu (ID_ADDON_MENU_HELP, 0, MenuCode_UserDef, MenuFlag_SeparatorBefore);
+	return err;
 }
 
 
 GSErrCode Initialize (void)
 {
-	return ACAPI_MenuItem_InstallMenuHandler (ID_ADDON_MENU, MenuCommandHandler);
+	GSErrCode err = ACAPI_MenuItem_InstallMenuHandler (ID_ADDON_MENU, MenuCommandHandler);
+	if (err == NoError)
+		err = ACAPI_MenuItem_InstallMenuHandler (ID_ADDON_MENU_FILES, MenuCommandHandler);
+	if (err == NoError)
+		err = ACAPI_MenuItem_InstallMenuHandler (ID_ADDON_MENU_HELP, MenuCommandHandler);
+	return err;
 }
 
 

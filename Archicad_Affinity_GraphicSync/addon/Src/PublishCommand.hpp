@@ -2,7 +2,10 @@
 
 namespace GraphicSync {
 
-// Comando "Graphic Sync: publicar Layouts". Trata e mostra todos os erros; nunca lança.
+// Comandos do menu "Graphic Sync". Tratam e mostram todos os erros; nunca lançam.
 void RunPublishCommand ();
+void OpenProjectFolder ();
+void OpenLastReport ();
+void ShowHelp ();
 
 }

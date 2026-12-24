@@ -34,6 +34,9 @@ std::string NormalizeGuid (const std::string& text);
 // Devolve os problemas encontrados (vazio = job válido).
 std::vector<std::string> ValidateJob (const Job& job);
 
+// O Archicad devolve o nome do Layout já com o ID à frente ("A.01.1 Planta"); aqui fica só o nome.
+std::string LayoutNameWithoutId (const std::string& name, const std::string& id);
+
 std::string EscapeJson (const std::string& utf8);
 std::string FormatMillimetres (double value);
 std::string SerializeJob (const Job& job);

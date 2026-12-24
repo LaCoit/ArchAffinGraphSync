@@ -1,6 +1,9 @@
 #include "APIEnvir.h"
 #include "ACAPinc.h"
 
+#include "Win32Interface.hpp"
+#include <shellapi.h>
+
 #include "DGModule.hpp"
 #include "Location.hpp"
 
@@ -26,6 +29,13 @@ const char ReportFileName[] = "addon-ultima-execucao.txt";
 
 // Utilizador desistiu: termina sem mostrar erro.
 struct Cancelled {};
+
+
+// A licença DEMO não deixa gravar PDFs, mas serve para confirmar que Layouts são identificados.
+bool IsDemo ()
+{
+	return (ACAPI_Licensing_GetProtectionMode () & APIPROT_DEMO_MASK) != 0;
+}
 
 
 // --- Conversões e mensagens ------------------------------------------------------------------------------------------
@@ -66,9 +76,8 @@ bool Ask (short type, const std::string& title, const std::string& text, const s
 	return DGAlert (type, FromUtf8 ("Graphic Sync"), FromUtf8 (title), FromUtf8 (text), FromUtf8 (yes), FromUtf8 ("Cancelar")) == DG_OK;
 }
 
-std::string BulletList (const std::vector<std::string>& lines)
+std::string BulletList (const std::vector<std::string>& lines, size_t maxLines = 12)
 {
-	const size_t maxLines = 12;
 	std::string text;
 	for (size_t i = 0; i < lines.size () && i < maxLines; ++i)
 		text += "- " + lines[i] + "\n";
@@ -214,7 +223,6 @@ void ReadLayoutData (LayoutItem& layout, Report& report)
 	delete info.customData;
 	info.customData = nullptr;
 	Require (err, "Não foi possível ler o tamanho de um Layout");
-	layout.data.sourceLayoutName = ToUtf8 (GS::UniString (info.layoutName));
 	layout.data.pageWidthMm = info.sizeX;
 	layout.data.pageHeightMm = info.sizeY;
 
@@ -223,6 +231,7 @@ void ReadLayoutData (LayoutItem& layout, Report& report)
 	database.databaseUnId = layout.database;
 	Require (ACAPI_Window_GetDatabaseInfo (&database), "Não foi possível ler o ID de um Layout");
 	layout.data.sourceLayoutId = ToUtf8 (GS::UniString (database.ref));
+	layout.data.sourceLayoutName = LayoutNameWithoutId (ToUtf8 (GS::UniString (info.layoutName)), layout.data.sourceLayoutId);
 
 	report.Add ("layout " + layout.data.sourceLayoutGuid + " \"" + layout.Label () + "\" "
 		+ FormatMillimetres (info.sizeX) + "x" + FormatMillimetres (info.sizeY) + " mm, layoutPageNumber=" + std::to_string (info.layoutPageNumber));
@@ -300,7 +309,7 @@ private:
 };
 
 
-// Atualiza os Drawings desatualizados de um Layout e devolve um aviso (vazio se estiver tudo atualizado).
+// Atualiza os Drawings de um Layout que não estejam confirmados como atuais e devolve um aviso (vazio se não houver nada a dizer).
 std::string UpdateDrawings (const LayoutItem& layout, Report& report)
 {
 	API_DatabaseInfo database = {};
@@ -315,41 +324,40 @@ std::string UpdateDrawings (const LayoutItem& layout, Report& report)
 	if (err != NoError)
 		return ErrorText (layout.Label () + ": não foi possível listar os Drawings", err);
 
-	// Estado documentado: 1 = atualizado, 0 = modificado, -1 = outro (por exemplo, ligação em falta).
+	// Estado documentado: 1 = atualizado, 0 = modificado, -1 = outro. No Archicad 30 real, um projeto acabado de abrir
+	// devolve -1 em todos: também se mandam atualizar, porque não há garantia de que o desenho seja o atual.
 	GS::Array<API_Guid> stale;
-	size_t unknown = 0;
+	size_t unreadable = 0;
 	for (API_Guid drawing : drawings) {
 		Int32 status = -1;
 		err = ACAPI_Drawing_CheckDrawingStatus (&drawing, &status);
 		report.Add ("drawing " + ToGuidText (drawing) + " em \"" + layout.Label () + "\" estado=" + std::to_string (status) + " erro=" + std::to_string (err));
 		if (err == APIERR_BADINDEX)
 			continue;		// documentado: Drawing do Master Layout, sem estado próprio
-		if (err == NoError && status == 0)
+		if (err != NoError)
+			++unreadable;
+		else if (status != 1)
 			stale.Push (drawing);
-		else if (err != NoError || status != 1)
-			++unknown;
 	}
 
-	size_t notUpdated = 0;
+	size_t notUpdated = unreadable;
 	if (!stale.IsEmpty ()) {
 		err = ACAPI_Drawing_Update_Drawings (stale);
 		report.Add ("atualizar " + std::to_string (stale.GetSize ()) + " drawing(s): erro=" + std::to_string (err));
+		const bool updateFailed = err != NoError;
 		for (API_Guid drawing : stale) {
 			Int32 status = -1;
-			if (ACAPI_Drawing_CheckDrawingStatus (&drawing, &status) != NoError || status != 1)
+			err = ACAPI_Drawing_CheckDrawingStatus (&drawing, &status);
+			report.Add ("  depois: " + ToGuidText (drawing) + " estado=" + std::to_string (status) + " erro=" + std::to_string (err));
+			// Um -1 depois de uma atualização sem erro não diz que o desenho é antigo: fica só no registo.
+			if (updateFailed || err != NoError || status == 0)
 				++notUpdated;
 		}
 	}
 
-	std::string warning;
-	if (notUpdated > 0)
-		warning += " " + std::to_string (notUpdated) + " Drawing(s) desatualizado(s) que não foi possível atualizar;";
-	if (unknown > 0)
-		warning += " " + std::to_string (unknown) + " Drawing(s) sem estado conhecido (ligação em falta?);";
-	if (warning.empty ())
+	if (notUpdated == 0)
 		return {};
-	warning.pop_back ();
-	return layout.Label () + ":" + warning;
+	return layout.Label () + ": " + std::to_string (notUpdated) + " Drawing(s) por atualizar";
 }
 
 
@@ -381,6 +389,9 @@ void PublishLayout (const API_NavigatorSet& publisherSet, LayoutItem& layout, co
 	if (err == APIERR_CANCEL)
 		throw Cancelled ();
 	Require (err, "O Archicad não conseguiu publicar");
+	// O Archicad devolve NoError mesmo quando o utilizador cancela ou a licença não deixa gravar.
+	if (fs::is_empty (itemDirectory))
+		throw std::runtime_error ("o Archicad não gravou nenhum ficheiro");
 	layout.data.outputFile = AdoptSinglePdf (jobDirectory, itemDirectory, layout.data.sourceLayoutGuid);
 }
 
@@ -436,8 +447,10 @@ void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Repo
 		question += "\nFicam de fora:\n" + BulletList (ignored);
 	if (!notPdf.empty ())
 		question += "\nATENÇÃO, estes não parecem estar em formato PDF no Publisher Set:\n" + BulletList (notPdf);
-	question += "\nOs Drawings desatualizados destes Layouts serão atualizados no projeto (o ficheiro .pln não é guardado).";
-	if (!Ask (notPdf.empty () && ignored.empty () ? DG_INFORMATION : DG_WARNING, "Publicar " + std::to_string (layouts.size ()) + " Layout(s)?", question, "Publicar"))
+	if (IsDemo ())
+		question += "\nATENÇÃO: o Archicad está em modo DEMO, que não deixa gravar PDFs.\n";
+	question += "\nOs Drawings destes Layouts serão atualizados no projeto (o ficheiro .pln não é guardado).";
+	if (!Ask (notPdf.empty () && ignored.empty () && !IsDemo () ? DG_INFORMATION : DG_WARNING, "Publicar " + std::to_string (layouts.size ()) + " Layout(s)?", question, "Publicar"))
 		throw Cancelled ();
 
 	Job job;
@@ -472,10 +485,15 @@ void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Repo
 			} catch (const std::exception& e) {
 				failed.push_back (layouts[i].Label () + ": " + e.what ());
 				report.Add ("FALHOU: " + failed.back ());
+				// Só à primeira falha: se a causa for geral (cancelar, licença), evita repetir o erro em todos os Layouts.
+				if (failed.size () == 1 && i + 1 < layouts.size ()
+					&& !Ask (DG_WARNING, "Um Layout não foi publicado", failed.back () + ".\n\nContinuar com os restantes " + std::to_string (layouts.size () - i - 1)
+							 + "? Se parar, não é criado nenhum job.", "Continuar"))
+					throw Cancelled ();
 			}
 		}
 		if (job.publishedLayouts.empty ())
-			throw std::runtime_error ("Nenhum Layout foi publicado.\n\n" + BulletList (failed));
+			throw std::runtime_error ("Nenhum Layout foi publicado.\n\n" + BulletList (failed, 5));
 
 		const std::vector<std::string> problems = ValidateJob (job);
 		if (!problems.empty ())
@@ -490,9 +508,9 @@ void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Repo
 
 	std::string result = "Job criado em:\n" + PathToUtf8 (jobDirectory / "job.json") + "\n";
 	if (!failed.empty ())
-		result += "\nNÃO foram publicados:\n" + BulletList (failed);
+		result += "\nNÃO foram publicados:\n" + BulletList (failed, 5);
 	if (!drawingWarnings.empty ())
-		result += "\nPublicados com avisos de Drawings:\n" + BulletList (drawingWarnings);
+		result += "\nPublicados com avisos de Drawings:\n" + BulletList (drawingWarnings, 5);
 	result += "\nO motor não é iniciado automaticamente.";
 	report.Add ("job.json escrito com " + std::to_string (job.publishedLayouts.size ()) + " Layout(s)");
 	ShowMessage (failed.empty () && drawingWarnings.empty () ? DG_INFORMATION : DG_WARNING,
@@ -527,6 +545,63 @@ void RunPublishCommand ()
 	}
 	if (!projectDirectory.empty ())
 		report.Save (projectDirectory);
+}
+
+
+namespace {
+
+void OpenInWindows (const fs::path& path)
+{
+	const HINSTANCE result = ShellExecuteW (nullptr, L"open", path.c_str (), nullptr, nullptr, SW_SHOWNORMAL);
+	if (reinterpret_cast<INT_PTR> (result) <= 32)		// documentado: 32 ou menos é erro
+		throw std::runtime_error ("O Windows não conseguiu abrir:\n" + PathToUtf8 (path));
+}
+
+
+// Abre <pasta do .pln>/GraphicSync/<fileName>, ou a própria pasta se fileName for vazio.
+void OpenInProject (const char* fileName) noexcept
+{
+	std::string error;
+	try {
+		fs::path path = ProjectDirectoryFor (GetSavedProjectFile ());
+		if (*fileName != 0)
+			path /= fileName;
+		if (!fs::exists (path))
+			throw std::runtime_error ("Este projeto ainda não foi publicado com o Graphic Sync.");
+		OpenInWindows (path.make_preferred ());
+	} catch (const std::exception& e) {
+		error = e.what ();
+	} catch (...) {
+		error = "Erro desconhecido.";
+	}
+	if (!error.empty ())
+		ShowMessage (DG_ERROR, "Não foi possível abrir", error);
+}
+
+}
+
+
+void OpenProjectFolder ()
+{
+	OpenInProject ("");
+}
+
+
+void OpenLastReport ()
+{
+	OpenInProject (ReportFileName);
+}
+
+
+void ShowHelp ()
+{
+	ShowMessage (DG_INFORMATION, "Como usar",
+				 std::string ("1. No Publisher, crie um set chamado \"") + PublisherSetName + "\", junte os Layouts e escolha o formato PDF.\n"
+				 "2. Guarde o projeto e escolha Publicar Layouts.\n"
+				 "3. Inicie o motor (iniciar.bat) com a pasta GraphicSync, criada ao lado do .pln.\n"
+				 "4. No Affinity, corra o script graphicsync.\n\n"
+				 "Instruções: https://github.com/LaCoit/ArchAffinGraphSync"
+				 + (IsDemo () ? "\n\nO Archicad está em modo DEMO: identifica os Layouts, mas não deixa gravar PDFs." : ""));
 }
 
 }

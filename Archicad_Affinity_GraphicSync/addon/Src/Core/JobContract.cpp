@@ -92,6 +92,15 @@ std::string NormalizeGuid (const std::string& text)
 }
 
 
+std::string LayoutNameWithoutId (const std::string& name, const std::string& id)
+{
+	if (id.empty () || name.size () <= id.size () + 1 || name.compare (0, id.size (), id) != 0 || name[id.size ()] != ' ')
+		return name;
+	const size_t start = name.find_first_not_of (' ', id.size ());
+	return start == std::string::npos ? name : name.substr (start);
+}
+
+
 std::string EscapeJson (const std::string& utf8)
 {
 	static const char Hex[] = "0123456789abcdef";
