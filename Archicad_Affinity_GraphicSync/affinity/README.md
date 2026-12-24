@@ -2,7 +2,7 @@
 
 Põe Layouts do Archicad num documento Affinity como objetos editáveis e atualiza só o que mudou. O que o utilizador desenhou, moveu, pintou ou apagou fica como está.
 
-**Estado:** testado no Affinity 3.3.4.5118 em Linux/Wine, com PDFs sintéticos e com uma planta A3 publicada pelo Archicad 30. **Falta** testar em Windows.
+**Estado:** testado no Affinity 3.3.4.5118 em Linux/Wine, com PDFs sintéticos e com Layouts publicados pelo Archicad 30, incluindo o ciclo completo com um Layout A2 criado de raiz (4445 objetos): colocar, editar no Affinity, mudar no Archicad, publicar e sincronizar. O PDF do Archicad pode trazer cada palavra como um texto separado; mover um título pode exigir selecionar várias palavras. **Falta** testar em Windows.
 
 ## Instalar (uma vez)
 
