@@ -67,3 +67,10 @@ def install_addon_as_administrator():
     data = asset(ADDON).read_bytes()
     folders = archicad_folders()
     return bool(folders) and all((f / ADDON).is_file() and (f / ADDON).read_bytes() == data for f in folders)
+
+
+def outdated_addon():
+    """Verdadeiro se o Archicad tiver um Add-On diferente do que vem neste programa."""
+    source = asset(ADDON)
+    return source is not None and any((f / ADDON).is_file() and (f / ADDON).read_bytes() != source.read_bytes()
+                                      for f in archicad_folders())

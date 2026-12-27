@@ -55,6 +55,10 @@ class Sources:
     def watched(self):
         return [r for r in self.rows if r["path"]]
 
+    def folders(self):
+        """Pastas de onde vieram PDFs deste projeto."""
+        return {Path(r["path"]).parent if r["path"] else Path(r.get("folder") or "") for r in self.rows}
+
     def record(self, name, path, seen, data=None, error=None):
         """Regista o que se leu. Com erro, só se volta a tentar quando o ficheiro mudar."""
         row = self.find(name)
@@ -70,7 +74,8 @@ class Sources:
         """Deixa de vigiar. A linha fica, para `adopt` não a trazer de volta."""
         row = self.find(name)
         if row:
-            row.update(path=None, seen=None, error=None)
+            # A pasta fica: se o PDF voltar a ser adicionado, é o mesmo projeto.
+            row.update(folder=str(Path(row["path"]).parent) if row["path"] else row.get("folder"), path=None, seen=None, error=None)
             self.save()
 
     def adopt(self):

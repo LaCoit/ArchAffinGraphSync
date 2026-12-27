@@ -158,10 +158,12 @@ static void TestFiles (const fs::path& root)
 	const std::string accented = "Projeto São Tomé";
 	const fs::path pln = root / PathFromUtf8 (accented) / "Casa.PLN";
 	CHECK (PathToUtf8 (PathFromUtf8 (accented)) == accented);
-	const fs::path project = ProjectDirectoryFor (pln);
-	CHECK (project == pln.parent_path () / "GraphicSync");
-	CHECK (Throws ([&] { ProjectDirectoryFor (root / "Casa.pla"); }));
-	CHECK (Throws ([&] { ProjectDirectoryFor ("Casa.pln"); }));
+	const fs::path user = root / "pessoa", hub = user / "GraphicSync";
+	const fs::path project = LocateProject (user, pln).directory;
+	CHECK (project == hub / "Casa");
+	fs::create_directories (hub);
+	CHECK (Throws ([&] { LocateProject (user, root / "Casa.pla"); }));
+	CHECK (Throws ([&] { LocateProject (user, "Casa.pln"); }));
 	fs::create_directories (pln.parent_path ());
 
 	// ID do projeto.
@@ -210,6 +212,21 @@ static void TestFiles (const fs::path& root)
 	CHECK (ReadAll (root / "utilizador" / "GraphicSync" / ".abrir" / (std::string (GuidA) + ".json"))
 		   == "{\"paths\": [\"" + EscapeJson (PathToUtf8 (project)) + "\"]}\n");
 	CHECK (Throws ([&] { AnnounceProject ("", project, GuidA); }));
+
+	{
+	const fs::path person = root / "outra pessoa", place = person / "GraphicSync";
+	// Cada .pln tem a sua pasta; dois com o mesmo nome não se misturam sem perguntar.
+	fs::create_directories (place / "Casa");
+	CHECK (LocateProject (person, pln).directory == place / "Casa" && LocateProject (person, pln).otherPln.empty ());
+	WriteProjectId (place / "Casa", GuidA, LocateProject (person, pln).identity);
+	CHECK (LocateProject (person, pln).directory == place / "Casa" && LocateProject (person, pln).otherPln.empty ());
+	const ProjectPlace other = LocateProject (person, root / "outra obra" / "Casa.pln");
+	CHECK (other.otherPln == PathToUtf8 (pln) && other.alternative == place / "Casa (2)");
+	Put (root / "antiga" / "GraphicSync" / "graphicsync.manifest.json", "{}");
+	CHECK (LocateProject (person, root / "antiga" / "Casa.pln").directory == root / "antiga" / "GraphicSync");
+	Put (place / "Mapa" / "graphicsync.manifest.json", "{}");
+	CHECK (LocateProject (person, root / "Mapa.pln").directory == place / "Mapa (2)");
+	}
 
 	// Escolha da última vez.
 	CHECK (ReadChoice (project).setGuid.empty ());

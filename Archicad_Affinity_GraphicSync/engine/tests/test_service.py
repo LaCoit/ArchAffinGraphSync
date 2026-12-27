@@ -168,6 +168,31 @@ class ServiceTests(ServiceCase):
         self.service = self.start()
         self.assertEqual([r["path"] for r in Sources(old).watched()], [str(self.pdf)])
 
+    def test_new_project_collects_what_is_exported_to_its_pdf_folder(self):
+        root = self.service.new_project("Casa: do Zé?")
+        self.assertEqual((root.name, {p.name for p in root.iterdir()}), ("Casa do Zé", {"PDF", "Ficheiros Affinity"}))
+        self.export("Cozinha", root / "PDF" / "Planta.pdf")
+        (root / "PDF" / "Estragado.pdf").write_bytes(b"nada")
+        for _ in range(4):
+            self.service.step()
+        self.assertEqual(self.state(), ["Pronta a colocar no Affinity"])
+        self.assertEqual(sum("Estragado" in m for m in self.messages), 1 + sum("A ler Estragado" in m for m in self.messages))
+        self.service.forget(root, "Planta")
+        self.service.step()
+        self.service.step()
+        self.assertEqual(self.state(), [])
+        self.assertEqual(self.service.new_project("Casa do Zé").name, "Casa do Zé (2)")
+
+    def test_projects_have_readable_folders_and_do_not_mix(self):
+        self.export("Cozinha")
+        self.service.add_pdf(self.pdf)
+        other = self.home / "Porto" / "Obra Nova" / "Planta.pdf"
+        other.parent.mkdir(parents=True)
+        self.export("Sala", other)
+        self.service.add_pdf(other)
+        self.service.add_pdf(self.pdf)
+        self.assertEqual([Path(p["folder"]).name for p in self.catalogue()], ["Obra Nova", "Obra Nova (2)"])
+
     def test_project_folder_of_the_addon(self):
         folder = self.home / "Outra" / "GraphicSync"
         (folder / ".staging").mkdir(parents=True)

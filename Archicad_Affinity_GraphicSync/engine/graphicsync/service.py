@@ -4,7 +4,9 @@ A pasta de trabalho é <utilizador>/GraphicSync. O script do Affinity encontra-a
 pasta precisa de autorização, estejam os PDFs onde estiverem.
 
     folhas.json                 as folhas que se podem colocar, para o script
-    <projeto>/                  um projeto por cada pasta de PDFs
+    <projeto>/                  um por projeto; é a única pasta a autorizar no Affinity, com tudo lá dentro
+    <projeto>/PDF               os PDFs que aqui aparecem são adicionados sozinhos
+    <projeto>/Ficheiros Affinity    para o utilizador guardar os .af
     <projeto>/affinity/motor.json   sinal de vida, enquanto o motor estiver aberto
 """
 import contextlib
@@ -25,6 +27,7 @@ from .store import Project, discard, read_json, write_json
 
 BEAT_SECONDS = 2
 CATALOGUE = "folhas.json"
+PDF, DOCUMENTS = "PDF", "Ficheiros Affinity"
 
 
 def default_hub():
@@ -67,8 +70,26 @@ def project_folder(hub, pdf):
     beside = pdf.parent / "GraphicSync"
     if (beside / "graphicsync.manifest.json").exists():
         return beside
-    readable = re.sub(r"[^\w -]", "", pdf.parent.name).strip()[:40] or "Projeto"
-    return hub / f"{readable}-{hashlib.sha256(str(pdf.parent).casefold().encode()).hexdigest()[:6]}"
+    if pdf.parent.name == PDF and pdf.parent.parent.parent == hub:
+        return pdf.parent.parent
+    # Até à 0.10.0 o nome levava um código; os projetos que já existem continuam onde estão.
+    before = hub / f"{readable(pdf.parent.name)}-{hashlib.sha256(str(pdf.parent).casefold().encode()).hexdigest()[:6]}"
+    if before.exists():
+        return before
+    for path in hub.glob("*/.graphicsync/sources.json"):
+        root = path.parent.parent
+        if pdf.parent in Sources(root).folders():
+            return root
+    return free_folder(hub, pdf.parent.name)
+
+
+def readable(name):
+    return re.sub(r"[^\w -]", "", name).strip()[:40].strip() or "Projeto"
+
+
+def free_folder(hub, name):
+    name = readable(name)
+    return next(f for f in (hub / (name if n == 1 else f"{name} ({n})") for n in range(1, 1000)) if not f.exists())
 
 
 class Service:
@@ -80,7 +101,7 @@ class Service:
         path = self.hub / CATALOGUE
         known = read_json(path, "a lista de folhas")["projects"] if path.exists() else []
         self.roots = [Path(p["folder"]) for p in known]
-        self.last_seen, self.problems, self.cache = {}, {}, {}
+        self.last_seen, self.problems, self.cache, self.refused = {}, {}, {}, {}
         for root in self.present():
             Sources(root).adopt()
         with contextlib.suppress(OSError):  # aberto pelo Affinity: fica para a próxima vez
@@ -107,6 +128,14 @@ class Service:
         self._remember(root)
         self._tell(pdf.stem, response)
 
+    def new_project(self, name):
+        """Pastas prontas a usar, dentro da que o Affinity já conhece. Devolve a do projeto."""
+        root = free_folder(self.hub, name)
+        root.mkdir()
+        self._remember(root)
+        self.report(f"Projeto {root.name} criado. Exporte os PDFs do Archicad para {root / PDF}")
+        return root
+
     def add_project(self, path):
         root = Path(path).resolve()
         if not (root / "graphicsync.manifest.json").exists() and not (root / ".staging").exists():
@@ -127,6 +156,9 @@ class Service:
         self.write_catalogue()
 
     def _remember(self, root):
+        if root.parent == self.hub:
+            for folder in (PDF, DOCUMENTS):
+                (root / folder).mkdir(exist_ok=True)
         if root not in self.roots:
             self.roots.append(root)
         self.write_catalogue()
@@ -172,6 +204,7 @@ class Service:
             self.report("A ler a publicação do Archicad...")
             self._tell(root.parent.name, run_job(job))
             self.write_catalogue()
+        self._collect(root)
         if root not in self.present():
             return
         reply = answer_request(root)
@@ -196,6 +229,23 @@ class Service:
             for warning in warnings:
                 self.report(f"  {warning}")
             self.write_catalogue()
+
+    def _collect(self, root):
+        """PDFs novos na pasta PDF do projeto. Os retirados da lista não voltam sozinhos."""
+        if root.parent != self.hub or not (root / PDF).is_dir():
+            return
+        known = {r["name"] for r in Sources(root).rows}
+        for pdf in sorted((root / PDF).glob("*.pdf")):
+            now = signature(pdf)
+            if pdf.stem in known or not now or self.refused.get(pdf) == now:
+                continue
+            if self.last_seen.get(pdf) == now:  # duas voltas iguais: a exportação já acabou
+                try:
+                    self.add_pdf(pdf)
+                except GraphicSyncError as exc:
+                    self.refused[pdf] = now
+                    self.report(f"{pdf.name}: {exc.message}")
+            self.last_seen[pdf] = now
 
     def _tell_reply(self, reply):
         if "error" in reply:

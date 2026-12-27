@@ -12,7 +12,7 @@
 
 'STR#' ID_ADDON_MENU_FOLDER "Menu: pasta" {
 /* [   ] */		"Graphic Sync"
-/* [  1] */		"Abrir a pasta GraphicSync ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
+/* [  1] */		"Abrir a pasta do projeto ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
 }
 
 'STR#' ID_ADDON_MENU_REPORT "Menu: registo" {

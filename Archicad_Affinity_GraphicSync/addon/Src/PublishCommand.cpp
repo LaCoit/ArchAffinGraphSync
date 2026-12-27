@@ -121,7 +121,7 @@ fs::path GetSavedProjectFile ()
 	if (projectInfo.teamwork)
 		throw std::runtime_error ("Projetos Teamwork ainda não são suportados.");
 	if (projectInfo.untitled || projectInfo.location == nullptr)
-		throw std::runtime_error ("Guarde primeiro o projeto (.pln). A pasta GraphicSync é criada ao lado dele.");
+		throw std::runtime_error ("Guarde primeiro o projeto (.pln).");
 
 	GS::UniString path;
 	Require (projectInfo.location->ToPath (&path), "Não foi possível obter o caminho do projeto");
@@ -407,38 +407,47 @@ void PublishLayout (const API_NavigatorSet& publisherSet, LayoutItem& layout, co
 }
 
 
-// Devolve o ID do projeto, criando-o na primeira vez.
-std::string GetProjectId (const fs::path& projectDirectory, const std::string& plnName)
-{
-	const ProjectId stored = ReadProjectId (projectDirectory, plnName);
-	switch (stored.status) {
-		case ProjectIdStatus::SamePln:
-			return stored.id;
-		case ProjectIdStatus::OtherPln:
-			if (!Ask (DG_WARNING, "É o mesmo projeto?",
-					  "Esta pasta GraphicSync foi criada por \"" + stored.plnName + "\" e o projeto aberto é \"" + plnName + "\".\n\n"
-					  "Continue só se for o mesmo projeto com outro nome. Se for outro projeto, cancele e guarde-o noutra pasta.",
-					  "É o mesmo"))
-				throw Cancelled ();
-			WriteProjectId (projectDirectory, stored.id, plnName);
-			return stored.id;
-		case ProjectIdStatus::Missing: {
-			const std::string id = ToGuidText (GSGuid2APIGuid (GS::Guid (GS::Guid::GenerateGuid)));
-			WriteProjectId (projectDirectory, id, plnName);
-			return id;
-		}
-		case ProjectIdStatus::Invalid:
-			break;
-	}
-	throw std::runtime_error ("O ficheiro GraphicSync/addon-project-id.txt está estragado. Reponha-o de uma cópia de segurança: um ID novo faria o motor tratar este projeto como outro.");
-}
-
-
 fs::path UserDirectory ()
 {
 	wchar_t user[MAX_PATH] = {};
 	const DWORD length = GetEnvironmentVariableW (L"USERPROFILE", user, MAX_PATH);
 	return length > 0 && length < MAX_PATH ? fs::path (user) : fs::path ();
+}
+
+
+// Pasta do projeto. Só pergunta se já houver uma com o mesmo nome, de outro .pln.
+ProjectPlace ChooseProjectPlace (const fs::path& plnFile)
+{
+	ProjectPlace place = LocateProject (UserDirectory (), plnFile);
+	if (place.otherPln.empty ())
+		return place;
+	const std::string stored = ReadProjectId (place.directory, place.identity).id;
+	if (stored.empty ())
+		return place;		// ficheiro estragado: GetProjectId explica
+	const short answer = DGAlert (DG_WARNING, FromUtf8 ("Graphic Sync"), FromUtf8 ("É o mesmo projeto?"),
+		FromUtf8 ("Já há um projeto com este nome, feito a partir de:\n" + place.otherPln + "\n\nSe só mudou o ficheiro de sítio ou de nome, é o mesmo."),
+		FromUtf8 ("É o mesmo"), FromUtf8 ("Cancelar"), FromUtf8 ("É outro projeto"));
+	if (answer == 1)
+		WriteProjectId (place.directory, stored, place.identity);
+	else if (answer == 3)
+		place.directory = place.alternative;
+	else
+		throw Cancelled ();
+	return place;
+}
+
+
+// Devolve o ID do projeto, criando-o na primeira vez.
+std::string GetProjectId (const ProjectPlace& place)
+{
+	const ProjectId stored = ReadProjectId (place.directory, place.identity);
+	if (stored.status == ProjectIdStatus::Invalid)
+		throw std::runtime_error ("O ficheiro addon-project-id.txt, na pasta do projeto, está estragado. Reponha-o de uma cópia de segurança: um ID novo faria o motor tratar este projeto como outro.");
+	if (stored.status == ProjectIdStatus::SamePln)
+		return stored.id;
+	const std::string id = stored.id.empty () ? ToGuidText (GSGuid2APIGuid (GS::Guid (GS::Guid::GenerateGuid))) : stored.id;
+	WriteProjectId (place.directory, id, place.identity);
+	return id;
 }
 
 
@@ -470,8 +479,9 @@ bool StartProgram (const fs::path& user)
 }
 
 
-void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Report& report)
+void PublishAll (const fs::path& plnFile, const ProjectPlace& place, Report& report)
 {
+	const fs::path& projectDirectory = place.directory;
 	report.Add ("projeto: " + PathToUtf8 (plnFile));
 
 	const std::vector<API_NavigatorSet> sets = GetPublisherSets ();
@@ -547,7 +557,7 @@ void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Repo
 	WriteChoice (projectDirectory, choice);
 
 	Job job;
-	job.projectId = GetProjectId (projectDirectory, PathToUtf8 (plnFile.filename ()));
+	job.projectId = GetProjectId (place);
 	job.jobId = ToGuidText (GSGuid2APIGuid (GS::Guid (GS::Guid::GenerateGuid)));
 	job.archicadVersion = ArchicadVersion;
 	job.publisherSetGuid = ToGuidText (publisherSet.guid);
@@ -631,8 +641,10 @@ void RunPublishCommand ()
 	std::string error;
 	try {
 		const fs::path plnFile = GetSavedProjectFile ();
-		projectDirectory = ProjectDirectoryFor (plnFile);
-		PublishAll (plnFile, projectDirectory, report);
+		const ProjectPlace place = ChooseProjectPlace (plnFile);
+		projectDirectory = place.directory;
+		fs::create_directories (projectDirectory.parent_path ());
+		PublishAll (plnFile, place, report);
 	} catch (const Cancelled&) {
 		report.Add ("cancelado pelo utilizador");
 	} catch (const std::exception& e) {
@@ -662,12 +674,15 @@ void OpenInWindows (const fs::path& path)
 }
 
 
-// Abre <pasta do .pln>/GraphicSync/<fileName>, ou a própria pasta se fileName for vazio.
+// Abre <pasta do projeto>/<fileName>, ou a própria pasta se fileName for vazio.
 void OpenInProject (const char* fileName) noexcept
 {
 	std::string error;
 	try {
-		fs::path path = ProjectDirectoryFor (GetSavedProjectFile ());
+		const ProjectPlace place = LocateProject (UserDirectory (), GetSavedProjectFile ());
+		if (!place.otherPln.empty ())
+			throw std::runtime_error ("Este projeto ainda não foi publicado com o Graphic Sync.");
+		fs::path path = place.directory;
 		if (*fileName != 0)
 			path /= fileName;
 		if (!fs::exists (path))

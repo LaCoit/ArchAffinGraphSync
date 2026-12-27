@@ -84,7 +84,7 @@ std::string PathToUtf8 (const fs::path& path)
 }
 
 
-fs::path ProjectDirectoryFor (const fs::path& plnFile)
+ProjectPlace LocateProject (const fs::path& userDirectory, const fs::path& plnFile)
 {
 	if (!plnFile.is_absolute ())
 		throw std::runtime_error ("O caminho do projeto não é absoluto: " + PathToUtf8 (plnFile));
@@ -93,7 +93,41 @@ fs::path ProjectDirectoryFor (const fs::path& plnFile)
 								  "escolha o tipo Projeto Archicad (.pln), numa pasta sua, e tente outra vez.");
 	if (LowerExtension (plnFile) != ".pln")
 		throw std::runtime_error ("Só são aceites projetos .pln: " + PathToUtf8 (plnFile));
-	return plnFile.parent_path () / "GraphicSync";
+	if (!userDirectory.is_absolute ())
+		throw std::runtime_error ("A pasta do utilizador não é conhecida.");
+
+	// Projetos feitos até à 0.10.0, ao lado do .pln: os documentos do Affinity apontam para lá.
+	const fs::path beside = plnFile.parent_path () / "GraphicSync";
+	if (fs::exists (beside / "graphicsync.manifest.json"))
+		return { beside, PathToUtf8 (plnFile.filename ()), {}, {} };
+
+	ProjectPlace place;
+	place.identity = PathToUtf8 (plnFile);
+	const fs::path hub = userDirectory / "GraphicSync";
+	if (fs::is_directory (hub)) {
+		for (const fs::directory_entry& entry : fs::directory_iterator (hub)) {
+			if (entry.is_directory () && ReadProjectId (entry.path (), place.identity).status == ProjectIdStatus::SamePln) {
+				place.directory = entry.path ();
+				return place;
+			}
+		}
+	}
+
+	const auto taken = [] (const fs::path& directory) {
+		return fs::exists (ProjectIdFile (directory)) || fs::exists (directory / "graphicsync.manifest.json");
+	};
+	const std::string name = PathToUtf8 (plnFile.stem ());
+	place.directory = hub / PathFromUtf8 (name);
+	if (!taken (place.directory))
+		return place;
+	place.otherPln = ReadProjectId (place.directory, place.identity).plnName;
+	int number = 2;
+	do {
+		place.alternative = hub / PathFromUtf8 (name + " (" + std::to_string (number++) + ")");
+	} while (taken (place.alternative));
+	if (place.otherPln.empty ())		// projeto de PDFs adicionados à mão
+		place.directory = place.alternative;
+	return place;
 }
 
 

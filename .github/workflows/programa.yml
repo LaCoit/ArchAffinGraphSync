@@ -3,6 +3,8 @@ name: Programa Windows
 # GraphicSync.exe: um só ficheiro, com o motor, a janela, o script do Affinity e o Add-On mais recente.
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
     paths:
       - 'Archicad_Affinity_GraphicSync/engine/**'
       - 'Archicad_Affinity_GraphicSync/affinity/**'
@@ -11,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # só o passo da Release escreve
   actions: read
 
 jobs:
@@ -26,13 +28,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - name: Juntar o que vai dentro
         run: |
           $ErrorActionPreference = 'Stop'
-          $run = gh run list -w addon.yml -s success -L 1 --json databaseId -q '.[0].databaseId'
+          # O Add-On tem de ser o deste código: espera que a compilação dele acabe.
+          foreach ($i in 1..30) {
+            $run = $null
+            foreach ($r in (gh run list -w addon.yml -s success -L 10 --json databaseId,headSha | ConvertFrom-Json)) {
+              git diff --quiet $r.headSha HEAD -- addon/Src addon/RINT addon/RFIX addon/RFIX.win addon/CMakeLists.txt addon/config.json 2>$null
+              if ($LASTEXITCODE -eq 0) { $run = $r.databaseId; break }
+            }
+            if ($run) { break }
+            Start-Sleep 10
+          }
+          if (-not $run) { throw 'não há Add-On compilado deste código' }
           gh run download $run -n GraphicSync-Archicad30-REGISTADO-apx -D _addon
           if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory extra | Out-Null
@@ -64,8 +78,40 @@ jobs:
           $addons = New-Item -ItemType Directory -Force "$env:ProgramFiles\Graphisoft\Archicad 30\Add-Ons"
           Start-Process dist/GraphicSync.exe -ArgumentList '--instalar-addon' -Wait
           if ((Get-FileHash "$addons\Local\GraphicSync.apx").Hash -ne (Get-FileHash extra/GraphicSync.apx).Hash) { throw 'o Add-On não foi instalado' }
+      - name: Atualizar-se sozinho
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lugar = New-Item -ItemType Directory "$env:RUNNER_TEMP\Programa instalado", "$env:RUNNER_TEMP\releases"
+          Copy-Item dist/GraphicSync.exe $lugar[0]
+          Copy-Item dist/GraphicSync.exe $lugar[1]
+          Add-Content "$($lugar[1])\GraphicSync.exe" 'versao nova' -NoNewline
+          $sha = (Get-FileHash "$($lugar[1])\GraphicSync.exe").Hash.ToLower()
+          @{ tag_name = 'v99.0.0'; body = ''; assets = @(@{ name = 'GraphicSync.exe'; browser_download_url = 'http://127.0.0.1:8765/GraphicSync.exe'; digest = "sha256:$sha" }) } | ConvertTo-Json -Depth 5 | Set-Content "$($lugar[1])\latest.json"
+          $servidor = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1' -WorkingDirectory $lugar[1] -PassThru
+          Start-Sleep 3
+          $env:GRAPHICSYNC_RELEASES = 'http://127.0.0.1:8765/latest.json'
+          $programa = "$($lugar[0])\GraphicSync.exe"
+          Start-Process $programa -ArgumentList '--atualizar'
+          foreach ($i in 1..40) { Start-Sleep 1; if ((Get-FileHash $programa -ErrorAction SilentlyContinue).Hash -eq $sha) { break } }
+          if ((Get-FileHash $programa).Hash -ne $sha) { throw 'o programa não foi trocado' }
+          Start-Sleep 18
+          if (-not (Get-Process GraphicSync -ErrorAction SilentlyContinue)) { throw 'a versão nova não abriu' }
+          if ((Get-Content "$env:USERPROFILE\GraphicSync\programa.txt") -ne $programa) { throw 'abriu outro programa' }
+          Get-ChildItem $lugar[0]
+          if (Test-Path "$($lugar[0])\GraphicSync.antigo") { throw 'a versão antiga ficou' }
+          Stop-Process -Name GraphicSync -Force
+          Stop-Process $servidor
       - uses: actions/upload-artifact@v7
         with:
           name: GraphicSync-exe
           path: Archicad_Affinity_GraphicSync/dist/GraphicSync.exe
           if-no-files-found: error
+      - name: Publicar a Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $versao = '${{ github.ref_name }}'.Substring(1)
+          if (-not (Select-String -Quiet -SimpleMatch "version = `"$versao`"" engine/pyproject.toml)) { throw 'a etiqueta não é a versão do programa' }
+          python -c "import re, sys; from pathlib import Path; t = Path('CHANGELOG.md').read_text(encoding='utf-8'); m = re.search(r'^## ' + re.escape(sys.argv[1]) + r' .*?\n(.*?)(?=^## |\Z)', t, re.S | re.M); Path('notas.md').write_text(m[1].strip(), encoding='utf-8')" $versao
+          gh release create '${{ github.ref_name }}' dist/GraphicSync.exe --title "Graphic Sync $versao" --notes-file notas.md
+          if ($LASTEXITCODE) { exit 1 }

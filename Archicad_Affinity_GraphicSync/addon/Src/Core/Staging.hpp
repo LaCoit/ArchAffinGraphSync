@@ -11,8 +11,15 @@ namespace GraphicSync {
 std::filesystem::path	PathFromUtf8 (const std::string& utf8);
 std::string				PathToUtf8 (const std::filesystem::path& path);		// com '/'
 
-// <pasta do .pln>/GraphicSync. Recusa caminhos não absolutos e ficheiros que não sejam .pln.
-std::filesystem::path	ProjectDirectoryFor (const std::filesystem::path& plnFile);
+// Onde fica o projeto de um .pln. Todos vivem em <utilizador>/GraphicSync, para o Affinity só precisar de autorização
+// para essa pasta. Recusa caminhos não absolutos e ficheiros que não sejam .pln.
+struct ProjectPlace {
+	std::filesystem::path	directory;		// pode ainda não existir
+	std::string				identity;		// o que se compara com addon-project-id.txt
+	std::string				otherPln;		// não vazio: a pasta com este nome é de outro .pln; perguntar se é o mesmo projeto
+	std::filesystem::path	alternative;	// a usar se não for
+};
+ProjectPlace			LocateProject (const std::filesystem::path& userDirectory, const std::filesystem::path& plnFile);
 
 
 // --- Identidade do projeto -------------------------------------------------------------------------------------------

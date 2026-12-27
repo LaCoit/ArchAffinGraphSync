@@ -11,8 +11,8 @@ import time
 import traceback
 from pathlib import Path
 
-from . import GraphicSyncError, __version__, bundle
-from .service import Pulse, Service, default_hub
+from . import GraphicSyncError, __version__, bundle, update
+from .service import PDF, Pulse, Service, default_hub
 from .store import discard, read_json, write_json
 
 COLOURS = {"Em dia": "#1b7f3b", "Há alterações": "#b25a00", "Pronta": "#1f5fa8", "PDF não": "#b3261e",
@@ -99,7 +99,7 @@ class Window:
         self.tk, self.ttk, self.hub = tk, ttk, hub
         self.root = root = tk.Tk()
         root.title(f"Graphic Sync {__version__}")
-        root.minsize(720, 460)
+        root.minsize(860, 480)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(2, weight=3)
@@ -114,13 +114,17 @@ class Window:
         bar = ttk.Frame(root)
         bar.grid(row=1, sticky="ew", pady=(0, 8), **pad)
         self.buttons = {}
+        ttk.Button(bar, text="Novo projeto...", command=self.new_project).pack(side="left", padx=(0, 6))
         for key, text, command in (("add", "Adicionar PDF...", self.add), ("replace", "Trocar PDF...", self.replace),
                                    ("forget", "Retirar da lista", self.forget),
                                    ("conflicts", "Decidir...", self.conflicts)):
             self.buttons[key] = ttk.Button(bar, text=text, command=command)
             self.buttons[key].pack(side="left", padx=(0, 6))
-        ttk.Button(bar, text="Preparar o Affinity...", command=self.help).pack(side="right")
+        ttk.Button(bar, text="Affinity...", command=self.help).pack(side="right")
         ttk.Button(bar, text="Archicad...", command=self.archicad).pack(side="right", padx=(0, 6))
+        ttk.Button(bar, text="Abrir pasta", command=self.open_folder).pack(side="right", padx=(0, 6))
+        self.newer = None
+        self.update_button = ttk.Button(root, command=self.update)
 
         frame = ttk.Frame(root)
         frame.grid(row=2, sticky="nsew", **pad)
@@ -138,7 +142,7 @@ class Window:
         for prefix, colour in COLOURS.items():
             self.table.tag_configure(prefix, foreground=colour)
         self.table.bind("<<TreeviewSelect>>", lambda _: self.enable())
-        self.empty = ttk.Label(frame, text="Adicione o PDF de um Layout.\nDepois basta exportá-lo por cima: é lido sozinho.",
+        self.empty = ttk.Label(frame, text="Crie um projeto e exporte os PDFs do Archicad para a pasta PDF dele,\nou adicione um PDF que já exista. Depois basta exportar por cima.",
                                justify="center", background="white")
 
         ttk.Label(root, text="Atividade").grid(row=3, sticky="w", pady=(10, 2), **pad)
@@ -147,6 +151,12 @@ class Window:
         self.log.grid(row=4, sticky="nsew", pady=(0, 14), **pad)
 
         self.messages, self.rows, self.shown = queue.Queue(), {}, None
+        self.restarting = False
+        if getattr(sys, "frozen", False):
+            root.after(8000, update.clean)
+            root.after(3000, self.look_for_update)
+            if bundle.outdated_addon():
+                self.messages.put("O Add-On instalado no Archicad é de outra versão: feche o Archicad e use Archicad... > Instalar.")
         self.worker = Worker(Service(hub, self.messages.put), self.messages)
         self.worker.start()
         for path in paths:
@@ -168,6 +178,13 @@ class Window:
         view = [(r["name"], r["state"], str(r["pdf"])) for r in sheets]
         if view != self.shown:
             self.show(sheets, view)
+        if self.newer and not self.update_button.winfo_ismapped():
+            self.update_button.configure(text=f"Atualizar para a versão {self.newer['version']}...")
+            self.update_button.grid(row=0, sticky="e", pady=(14, 8), padx=14)
+        if self.restarting:
+            self.close()
+            update.restart(sys.executable)
+            return
         slow = self.slow()
         if not self.worker.is_alive():
             self.status.set("O motor parou. Feche e volte a abrir.")
@@ -223,6 +240,40 @@ class Window:
         from tkinter import filedialog
         ask = filedialog.askopenfilenames if multiple else filedialog.askopenfilename
         return ask(parent=self.root, title="PDF do Layout (uma página)", filetypes=[("PDF", "*.pdf")])
+
+    def look_for_update(self):
+        def look():
+            self.newer = update.check() or self.newer
+        threading.Thread(target=look, daemon=True).start()
+        self.root.after(24 * 3600 * 1000, self.look_for_update)
+
+    def update(self):
+        from tkinter import messagebox
+        found = self.newer
+        if not messagebox.askokcancel("Graphic Sync", f"Descarregar e instalar a versão {found['version']}?\n\n"
+                                      f"{found['notes'][:900]}\n\nO programa fecha e volta a abrir.", parent=self.root):
+            return
+        self.update_button.state(["disabled"])
+        self.write(f"A descarregar a versão {found['version']}...")
+
+        def work():
+            try:
+                update.swap(update.download(found, sys.executable), sys.executable)
+                self.restarting = True
+            except GraphicSyncError as exc:
+                self.messages.put(exc.message)
+                self.root.after(0, lambda: self.update_button.state(["!disabled"]))
+        threading.Thread(target=work, daemon=True).start()
+
+    def new_project(self):
+        from tkinter import simpledialog
+        name = simpledialog.askstring("Novo projeto", "Nome do projeto:", parent=self.root)
+        if name and name.strip():
+            self.worker.do(lambda: self.root.after(0, self.open, self.worker.service.new_project(name) / PDF))
+
+    def open_folder(self):
+        row = self.selected()
+        self.open(row["root"] if row else self.hub)
 
     def add(self):
         for path in self.choose(True) or ():
@@ -346,7 +397,19 @@ def main(arguments=None):
         sys.stdout = sys.stderr = open(hub / "erros.txt", "a", encoding="utf-8", buffering=1)
     if getattr(sys, "frozen", False):  # para o Add-On conseguir abrir o programa
         (hub / "programa.txt").write_text(str(Path(sys.executable)), encoding="utf-8")
+    if paths == [update.NOW]:
+        found = update.check()
+        if found:
+            update.swap(update.download(found, sys.executable), sys.executable)
+            update.restart(sys.executable)
+        return
     only_one = OnlyOne(hub)
+    if paths == [update.AFTER]:  # a versão anterior está a fechar
+        paths, limit = [], time.monotonic() + 90
+        while not only_one.first and time.monotonic() < limit:
+            only_one.file.close()
+            time.sleep(0.5)
+            only_one = OnlyOne(hub)
     if not only_one.first:
         only_one.send(paths)
         return
