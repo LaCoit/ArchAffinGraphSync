@@ -273,8 +273,12 @@ const messages = [];
 Application.alert = text => messages.push(text);
 Application.confirm = text => { messages.push(text); return ANSWERS.length ? ANSWERS.shift() : true; };
 Application.chooseFile = () => PROJECT + '\\\\graphicsync.manifest.json';
-Dialog.create = () => ({ addColumn: () => ({ addGroup: () => ({ addComboBox: (label, items) => ({
-    get selectedIndex() { return items.findIndex(i => i.startsWith(CHOICE)); } }) }) }), runModal: () => DialogResult.Ok });
+Object.defineProperty(Application, 'userDesktopPath', { value: '', configurable: true }); // sem pasta de trabalho
+// CHOICE: início das opções a escolher, uma por lista; null cancela a janela.
+Dialog.create = () => ({ addColumn: () => ({ addGroup: () => ({
+    addStaticText: (label, text) => { messages.push(text); return {}; },
+    addComboBox: (label, items) => ({ selectedIndex: Math.max(0, items.findIndex(i => (CHOICE ?? []).some(c => i.startsWith(c)))) }) }) }),
+    runModal: () => CHOICE ? DialogResult.Ok : DialogResult.Cancel });
 G.main();
 return messages;"""
 
@@ -316,18 +320,20 @@ def exchange(session):
                               cwd=HERE.parents[1] / "engine", stdout=subprocess.DEVNULL)
 
     def user(choice, *answers):
+        time.sleep(0.3)
         return s.js(f"const CHOICE = {json.dumps(choice)}, ANSWERS = {json.dumps(answers)}, PROJECT = {json.dumps(s.windows)};{USER}")
 
     try:
-        said = user("Colocar")
+        said = user(["Planta", "Neste documento"])
         check("colocar pela janela", "Feito" in said[-1] and len(s.project.manifest["instances"]) == 1, said[-1])
-        said = user("Sincronizar")
-        check("nada para atualizar", "Não há nada" in said[-1], said[-1])
+        said = user(["Fechar"])
+        check("nada para atualizar", said == ["Está tudo em dia."], str(said))
         tag = s.js(NODE + "return doc && G.findContainers(doc)[0].tag.project;")
         check("o documento lembra-se da pasta", tag == s.windows, tag)
-        s.publish(*[p.replace("Cozinha", "Sala") for p in FIRST])
-        said = user("Ver o que vai mudar")
-        refused = user("Sincronizar")
+        # Só se exporta o PDF por cima: é o motor que dá pela mudança.
+        s.pdf.write_bytes(sheet(*[p.replace("Cozinha", "Sala") for p in FIRST]))
+        said = user(["Ver primeiro"])
+        refused = user(["Atualizar"])
         check("não corre sobre a imagem", "volte ao separador" in refused[-1], refused[-1])
         opened = s.js("""const d = Document.current, name = d.title; const image = !d.path || /preview/.test(d.path);
             if (image) d.close();
@@ -336,21 +342,32 @@ def exchange(session):
             return [name, image, Document.current.title];""")
         check("ver as alterações numa imagem", opened[1] and "1 alterados" in said[-1] and opened[2].startswith("graphicsync-teste"),
               f"{opened}; {said[-1].splitlines()[-1]}")
-        said = user("Sincronizar", False)
-        check("recusar não altera", s.plan()["instances"] != [] and "1 alterados" in said[-1], said[-1].splitlines()[0])
-        said = user("Sincronizar")
+        said = user(None)
+        check("cancelar não altera", s.plan()["instances"] != [] and "1 alterados" in said[0], said[0])
+        said = user(["Atualizar"])
         check("sincronizar pela janela", "Feito" in said[-1] and s.plan()["instances"] == [], said[-1])
         backups = list((s.root / ".graphicsync" / "backups" / "affinity").glob("*"))
         note = "" if backups else "sem cópia: neste sistema o motor não vê o caminho do Affinity"
         check("cópia de segurança do .af", backups or sys.platform != "win32", note)
         s.js("""const d = Document.current; d.save();
             d.saveAs(Application.userDesktopPath + '\\\\graphicsync-teste-copia.af'); return null;""")
-        said = user("Sincronizar", False, True)
+        said = user(["Fechar"], False, True)
         ids = {i["destination_instance_id"] for i in s.project.manifest["instances"]}
         check("Guardar Como tratado como cópia", len(ids) == 2 and any("MESMO documento" in m for m in said), said[-1])
+        s.js("const d = Document.current; d.save(); d.close(); return null;")
+        size = s.js("""const d = G.newDocument({ width_mm: 1189, height_mm: 841 }), box = d.currentSpread.getSpreadExtents();
+            const found = [d.path || '', d.dpi, box.width / d.dpi * 25.4, box.height / d.dpi * 25.4];
+            d.saveAs(DESKTOP + '\\\\graphicsync-teste-a0.af'); return found;""".replace("DESKTOP", json.dumps(s.windows.rsplit("\\", 2)[0])))
+        check("documento novo com o tamanho da folha", size[:2] == ["", 300] and abs(size[2] - 1189) < 0.2
+              and abs(size[3] - 841) < 0.2, str(size))
     finally:
         engine.terminate()
         engine.wait()
+    s.js("Document.load(" + json.dumps(s.windows.rsplit("\\", 2)[0] + "\\graphicsync-teste.af") + "); return null;")
+    started = time.monotonic()
+    said = user(["Fechar"])
+    waited = time.monotonic() - started
+    check("motor fechado: diz-se depressa", "não está aberto" in said[-1] and waited < 60, f"{waited:.0f} s; {said[-1]}")
 
 
 def pictures(session):

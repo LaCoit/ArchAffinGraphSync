@@ -8,7 +8,7 @@ Põe Layouts do Archicad num documento Affinity como objetos editáveis e atuali
 
 1. No Affinity: **Configurações > Scripts**.
    - ligar *Ativar scripts do Affinity*;
-   - em *Acesso ao sistema de arquivos*, **Adicionar** a pasta onde estão os projetos (a que contém o `.pln` e a pasta `GraphicSync`).
+   - em *Acesso ao sistema de arquivos*, **Adicionar** a pasta `C:\Users\<nome>\GraphicSync` (a janela do Graphic Sync tem um botão para copiar o caminho). Um projeto que esteja noutra pasta precisa da mesma autorização.
 2. **Janela > Scripts > Biblioteca de scripts**. No ícone de lista à direita da categoria *Padrão*, **Importar script...** e escolher `GraphicSync.afscript`.
 3. Na primeira execução o Affinity avisa que o script não é confiável, como faz com todos os importados: **Confiar e executar**. O código é o de `graphicsync.js`, que pode ser lido antes.
 
@@ -18,18 +18,19 @@ Para atualizar: botão direito em *Graphic Sync* > **Excluir script...** e impor
 
 ## Usar
 
-1. Abrir o motor: arrastar a pasta `GraphicSync` do projeto para `engine/iniciar.bat`. Deixar a janela aberta.
-2. Publicar no Archicad (sem o Add-On: arrastar o PDF para `engine/importar.bat`).
-3. No Affinity, com o documento **guardado**: **Janela > Scripts > Biblioteca de scripts**, botão direito em *Graphic Sync* > **Executar script**.
-4. Na primeira vez, escolher o `graphicsync.manifest.json` do projeto. Depois o documento lembra-se.
-5. Escolher a ação, ler o resumo e confirmar. Guardar o documento.
+1. Na janela do Graphic Sync, **Adicionar PDF...** (uma vez por folha). Deixar o programa aberto.
+2. No Affinity: **duplo clique** em *Graphic Sync*, na Biblioteca de scripts.
+3. Documento ainda sem folhas: escolher a folha e **OK**. O script cria um documento com o tamanho dela, ou coloca-a no que estiver aberto.
+4. Documento já com folhas: o script verifica logo se o PDF mudou, mostra o resumo e **OK** atualiza. Guardar o documento.
 
-| Ação | O que faz |
+Para atualizar basta exportar o PDF por cima e repetir o passo 2.
+
+| Ação, num documento já com folhas | O que faz |
 |---|---|
-| Sincronizar este documento | Atualiza todas as instâncias do documento |
-| Ver o que vai mudar (imagem) | Abre a folha noutro separador, com as alterações marcadas a cores. Não altera nada |
-| Colocar: *Layout* | Cria uma instância nova desse Layout, numa camada própria |
-| Registar cópia (da seleção) | Depois de duplicar uma instância à mão: dá-lhe identidade própria |
+| Atualizar | Atualiza todas as instâncias do documento |
+| Ver primeiro o que muda (imagem) | Abre a folha noutro separador, com as alterações marcadas a cores. Não altera nada |
+| Colocar também: *folha* | Cria uma instância nova dessa folha, numa camada própria |
+| Registar cópia (da seleção) | Só aparece se houver cópias feitas à mão: dá-lhes identidade própria |
 
 ## O que acontece às alterações do utilizador
 
@@ -45,7 +46,7 @@ Para atualizar: botão direito em *Graphic Sync* > **Excluir script...** e impor
 
 As marcas da imagem ficam nas posições do Archicad, mesmo que o utilizador tenha movido os objetos no Affinity.
 
-Os conflitos resolvem-se na linha de comandos: `engine/README.md`.
+Os conflitos decidem-se no botão **Decidir...** da janela do Graphic Sync.
 
 ## Limites
 

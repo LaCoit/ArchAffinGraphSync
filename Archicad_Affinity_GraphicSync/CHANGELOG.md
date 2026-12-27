@@ -76,3 +76,14 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 - Corrigido: um texto atualizado podia herdar a cor e o tamanho do último texto formatado pelo utilizador.
 - Corrigido: uma etiqueta que o Archicad desenha duas vezes no mesmo sítio ficava por resolver quando mudava.
 - Reinstalar o `GraphicSync.afscript`: o script mudou.
+
+## 0.9.0 — 27-12-2026
+- Janela única (`Graphic Sync.bat`) em vez de `importar.bat` e `iniciar.bat`: adicionar PDFs, ver o estado de cada folha, trocar de PDF e decidir conflitos (ADR-023).
+- O PDF adiciona-se uma vez. O motor vigia-o e volta a lê-lo quando é exportado por cima; ao atualizar no Affinity, verifica-o sempre primeiro.
+- Affinity: já não se escolhe o manifesto. O script encontra as folhas, cria o documento com o tamanho certo e, num documento já ligado, propõe logo a atualização. O documento já não tem de estar guardado.
+- Corrigido: se a confirmação de uma colocação se perdesse, os objetos ficavam para sempre por atualizar depois do PDF seguinte. Os projetos afetados recuperam.
+- Corrigido: em folhas grandes o script desistia ao fim de 90 segundos. Agora espera enquanto o motor der sinal de vida.
+- A leitura de um PDF adicionado à mão demora quase metade do tempo.
+- Pacote para Windows com tudo incluído: `tools/build_windows.sh`.
+- Add-On compilado com IDs registados na Graphisoft.
+- Reinstalar o `GraphicSync.afscript`: o script mudou.

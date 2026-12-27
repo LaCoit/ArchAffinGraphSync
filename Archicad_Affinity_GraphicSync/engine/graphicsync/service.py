@@ -18,6 +18,7 @@ from pathlib import Path
 from . import GraphicSyncError
 from . import plan as planning
 from .exchange import answer_request, import_pdf, layout_card, pending_jobs, run_job, write_layouts
+from .jobs import accept_ambiguous
 from .sources import Sources, layout_guid, refresh, signature
 from .store import Project, discard, read_json, write_json
 
@@ -226,13 +227,16 @@ class Service:
             placed = [i for i in manifest["instances"]
                       if i["source_layout_guid"] == guid and i["instance_state"] not in ("detached", "orphaned")]
             conflicts = self._conflicts(root, manifest, guid)
+            similar = sum(o["source_layout_guid"] == guid and o["status"] == "unresolved" for o in manifest["objects"])
+            if similar:
+                conflicts.append({"root": root, "layout": guid, "name": f"{similar} objetos muito parecidos entre si"})
             missing = source and signature(source["path"]) is None
             if missing:
                 state = "PDF não encontrado"
             elif source and source["error"]:
                 state = f"Erro no PDF: {source['error']}"
             elif conflicts:
-                state = f"{len(conflicts)} conflito(s) por decidir"
+                state = f"{len(conflicts)} decisão(ões) por tomar"
             elif not placed:
                 state = "Pronta a colocar no Affinity"
             elif any(i["last_applied_source_hash"] != layout["source_hash"] for i in placed):
@@ -259,6 +263,9 @@ class Service:
     def resolve(self, conflict, keep):
         project = Project(conflict["root"])
         with project.lock():
-            planning.resolve_conflict(project.load(), conflict["instance"], conflict["object"], keep)
+            if "layout" in conflict:
+                accept_ambiguous(project.load(), conflict["layout"])
+            else:
+                planning.resolve_conflict(project.load(), conflict["instance"], conflict["object"], keep)
         self.cache.pop(conflict["root"], None)
         self.report("Decisão registada. Execute o Graphic Sync no Affinity para a aplicar.")

@@ -1,0 +1,66 @@
+"""A janela a sério, onde houver ecrã (no GitHub, o Windows). Sem ecrã ou sem Tk, salta-se."""
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from graphicsync.app import OnlyOne, Window
+from tests import samples
+
+try:
+    import tkinter
+    tkinter.Tk().destroy()
+    SCREEN = True
+except Exception:  # sem Tk instalado ou sem ecrã
+    SCREEN = False
+
+
+class OnlyOneTests(unittest.TestCase):
+    def test_second_copy_hands_over_its_files(self):
+        hub = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, hub, ignore_errors=True)
+        first, second = OnlyOne(hub), OnlyOne(hub)
+        self.assertEqual((first.first, second.first), (True, False))
+        second.send(["C:\\a.pdf"])
+        self.assertEqual((first.receive(), first.receive()), ([["C:\\a.pdf"]], []))
+        first.file.close()
+        second.file.close()
+
+
+@unittest.skipUnless(SCREEN, "precisa de ecrã e de Tk")
+class WindowTests(unittest.TestCase):
+    def test_pdf_goes_from_added_to_listed_and_updated(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        pdf = home / "Planta.pdf"
+        pdf.write_bytes(samples.plan("Cozinha"))
+        only_one = OnlyOne(home / "hub")
+        window = Window(home / "hub", [str(pdf)])
+        self.addCleanup(only_one.file.close)
+        window.refresh(only_one)
+
+        def wait(condition):
+            limit = time.monotonic() + 20
+            while not condition() and time.monotonic() < limit:
+                window.root.update()
+                time.sleep(0.02)
+            return condition()
+
+        def log():
+            return window.log.get("1.0", "end")
+        self.assertTrue(wait(lambda: window.rows), log())
+        (item,) = window.table.get_children()
+        self.assertEqual((window.table.item(item)["text"], window.table.item(item)["values"][0]),
+                         ("Planta", "Pronta a colocar no Affinity"))
+        pdf.write_bytes(samples.plan("Sala de jantar"))
+        self.assertTrue(wait(lambda: "Execute o Graphic Sync no Affinity" in log()), log())
+        window.help()
+        window.conflicts()
+        window.root.update()
+        window.close()
+        self.assertFalse(window.worker.is_alive())
+
+
+if __name__ == "__main__":
+    unittest.main()

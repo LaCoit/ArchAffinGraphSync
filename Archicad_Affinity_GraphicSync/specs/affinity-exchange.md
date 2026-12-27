@@ -4,7 +4,13 @@ O SDK do Affinity não lança processos e a rede exige outra permissão; a troca
 
 ## `layouts.json` (motor)
 
-`{ "layouts": [{ "guid", "id", "name" }] }` — o que se pode colocar.
+`{ "layouts": [{ "guid", "id", "name", "width_mm", "height_mm" }] }` — o que se pode colocar.
+
+A janela junta os de todos os projetos em `<utilizador>/GraphicSync/folhas.json`: `{ "projects": [{ "folder", "layouts" }] }`. O script encontra esse ficheiro a partir de `Application.userDesktopPath`.
+
+## `motor.json` (motor)
+
+`{ "time_ms" }`, reescrito de 2 em 2 segundos enquanto o motor está aberto, mesmo a meio de um trabalho longo.
 
 ## `request.json` (script)
 
@@ -22,7 +28,9 @@ Propriedades: `text.content`, `font`, `fill`, `stroke`, `geometry`, `transform`,
 
 ## `reply.json` (motor)
 
-`request_id` igual ao do pedido e um de: `plan`, `previews`, `confirmed` (IDs) ou `error` (`code`, `message`). O script espera 90 s.
+`request_id` igual ao do pedido e um de: `plan`, `previews`, `confirmed` (IDs) ou `error` (`code`, `message`). O script espera enquanto `motor.json` mudar; desiste ao fim de 6 s sem sinal inicial ou de 30 s sem sinal novo.
+
+Antes de um `plan` ou `preview`, o motor lê os PDFs vigiados que tenham mudado. Se não conseguir, usa a última versão e junta um aviso. Cada conflito traz `object_name` e `property_name`, para mostrar a uma pessoa.
 
 `previews[]`: `name`, `file` (PNG relativo ao projeto) e `summary`; vem com `warnings[]`. As imagens ficam em `affinity/preview/` e têm nome novo em cada pedido; as anteriores são apagadas, salvo se ainda estiverem abertas. Nada é aplicado.
 

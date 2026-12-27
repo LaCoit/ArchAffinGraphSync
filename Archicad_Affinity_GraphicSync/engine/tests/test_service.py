@@ -124,7 +124,7 @@ class ServiceTests(ServiceCase):
         self.document.object(next(iter(self.document.instances)), text)["changed"]["text.content"] = "Meu"
         self.export("Sala")
         self.assertEqual(len(self.ask(action="plan")["plan"]["conflicts"]), 1)
-        self.assertEqual(self.state(), ["1 conflito(s) por decidir"])
+        self.assertEqual(self.state(), ["1 decisão(ões) por tomar"])
         (conflict,) = self.service.sheets()[0]["conflicts"]
         self.assertEqual((conflict["name"], conflict["what"]), ('Texto "Sala"', ["o texto"]))
         self.service.resolve(conflict, keep)
@@ -137,6 +137,17 @@ class ServiceTests(ServiceCase):
 
     def test_conflict_takes_the_archicad_version(self):
         self.assertEqual(self.decide("source"), {"text.content": "Sala"})
+
+    def test_similar_objects_are_decided_in_the_window(self):
+        self.place()
+        project = Project(self.root).load()
+        project.manifest["objects"][0]["status"] = "unresolved"
+        project.save()
+        (choice,) = self.service.sheets()[0]["conflicts"]
+        self.assertIn("1 objetos muito parecidos", choice["name"])
+        self.service.resolve(choice, "source")
+        self.assertEqual(self.service.sheets()[0]["conflicts"], [])
+        self.assertEqual(self.synchronise()["conflicts"], [])
 
     def test_forgotten_sheet_stays_out_after_restart(self):
         self.place()

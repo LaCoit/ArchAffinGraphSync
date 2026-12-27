@@ -114,7 +114,7 @@ class Window:
         self.buttons = {}
         for key, text, command in (("add", "Adicionar PDF...", self.add), ("replace", "Trocar PDF...", self.replace),
                                    ("forget", "Retirar da lista", self.forget),
-                                   ("conflicts", "Decidir conflitos...", self.conflicts)):
+                                   ("conflicts", "Decidir...", self.conflicts)):
             self.buttons[key] = ttk.Button(bar, text=text, command=command)
             self.buttons[key].pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Preparar o Affinity...", command=self.help).pack(side="right")
@@ -260,17 +260,19 @@ class Window:
         self.ttk.Button(row, text="Fechar", command=window.destroy).pack(side="right")
 
     def conflicts(self):
-        window = self.dialog("Decidir conflitos")
-        self.ttk.Label(window, wraplength=600, justify="left", text="Estes objetos foram alterados por si no Affinity "
-                       "e também no Archicad. Até decidir, ficam como estão.").pack(anchor="w", pady=(0, 10))
+        window = self.dialog("Decidir")
+        self.ttk.Label(window, wraplength=600, justify="left", text="Estes objetos mudaram no Archicad, mas atualizá-los "
+                       "podia desfazer trabalho seu. Até decidir, ficam como estão.").pack(anchor="w", pady=(0, 10))
         found = [(r["name"], c) for r in self.rows.values() for c in r["conflicts"]]
         for sheet, conflict in found[:12]:
             line = self.ttk.Frame(window)
             line.pack(fill="x", pady=3)
-            detail = ("foi apagado no Archicad" if conflict["removed"] else "mudou " + ", ".join(conflict["what"]))
+            similar, removed = "layout" in conflict, conflict.get("removed")
+            detail = ("não se sabe qual corresponde a qual; não são atualizados" if similar else
+                      "foi apagado no Archicad" if removed else "mudou " + ", ".join(conflict["what"]))
             self.ttk.Label(line, text=f"{sheet}: {conflict['name']}\n{detail}", wraplength=330,
                            justify="left").pack(side="left")
-            choices = (("source", "Apagar também"),) if conflict["removed"] else (
+            choices = (("source", "Usar os do PDF atual"),) if similar else (("source", "Apagar também"),) if removed else (
                 ("source", "Usar o do Archicad"), ("local", "Manter o meu"))
             for keep, text in choices:
                 self.ttk.Button(line, text=text, command=lambda k=keep, c=conflict, w=line: (

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Graphic Sync 0.9.0</title>
+<style>
+body{font:17px/1.6 "Segoe UI",system-ui,sans-serif;color:#1d2521;background:#fff;max-width:46rem;margin:2.5rem auto;padding:0 1.25rem}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 .5rem}h2{font-size:1.3rem;margin:2.5rem 0 .5rem;padding-top:1rem;border-top:1px solid #d5dcd8}
+li{margin:.45rem 0}code{background:#eef2f0;padding:.1em .35em;border-radius:3px;font-size:.92em;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{text-align:left;vertical-align:top;padding:.55rem .6rem;border-bottom:1px solid #d5dcd8}
+img{max-width:100%;border:1px solid #d5dcd8}.aviso{background:#fff6df;padding:.8rem 1rem;border-radius:4px}
+@media print{body{margin:0;font-size:11pt}h2{break-after:avoid}}
+</style></head><body>
+<h1>Graphic Sync 0.9.0</h1>
+<p>Leva um Layout do Archicad para o Affinity e, quando o PDF muda, atualiza só o que mudou. O que alterares no Affinity fica.</p>
+<p class="aviso">Trabalha com cópias dos teus documentos até ganhares confiança. Não há nada para instalar: extrai o ZIP inteiro para uma pasta fixa.</p>
+
+<h2>Preparar (uma vez)</h2>
+<ol>
+<li>Antes de extrair: botão direito no ZIP &gt; <b>Propriedades</b> &gt; <b>Desbloquear</b>, se aparecer.</li>
+<li>Abre <code>Graphic Sync.bat</code>. Aparece a janela do programa e os passos do Affinity.</li>
+<li>No Affinity, <b>Configurações &gt; Scripts</b>: liga <b>Ativar scripts do Affinity</b> e, em <b>Acesso ao sistema de arquivos</b>, adiciona a pasta <code>C:\Users\(o teu nome)\GraphicSync</code>. A janela tem um botão para copiar o caminho certo.</li>
+<li><b>Janela &gt; Scripts &gt; Biblioteca de scripts</b>. Apaga o <i>Graphic Sync</i> antigo, se existir: botão direito &gt; <b>Excluir script...</b></li>
+<li>Na linha da categoria <b>Padrão</b>, clica no ícone de lista à direita &gt; <b>Importar script...</b> &gt; <code>GraphicSync.afscript</code>.<br>
+Não uses <i>Importar scripts...</i> (no plural) da seta do painel: essa opção não mostra este ficheiro.</li>
+</ol>
+
+<h2>Colocar uma folha</h2>
+<ol>
+<li>No Graphic Sync, <b>Adicionar PDF...</b> e escolhe o PDF do Layout (uma página). Só se faz uma vez por folha.</li>
+<li>No Affinity, <b>duplo clique</b> em <i>Graphic Sync</i>, na Biblioteca de scripts. Na primeira vez, <b>Confiar e executar</b>.</li>
+<li>Escolhe a folha e carrega em OK. O documento novo é criado com o tamanho certo. Guarda-o.</li>
+</ol>
+
+<h2>Atualizar</h2>
+<ol>
+<li>No Archicad, exporta o PDF <b>por cima do anterior</b>: mesmo nome, mesma pasta.</li>
+<li>No Affinity, com o documento aberto, duplo clique em <i>Graphic Sync</i> &gt; OK.</li>
+</ol>
+<p>Não é preciso voltar a adicionar o PDF. O programa só tem de estar aberto. Se o PDF passar a ter outro nome, usa <b>Trocar PDF...</b>.</p>
+
+<h2>Já tinhas uma folha colocada com a versão anterior?</h2>
+<p>Adiciona o mesmo PDF, da mesma pasta: o programa reconhece o projeto e o documento continua ligado. Neste caso mantém também no Affinity a autorização da pasta antiga.</p>
+
+<h2>Se algo falhar</h2>
+<table>
+<tr><th>Mensagem</th><th>O que fazer</th></tr>
+<tr><td>O Windows protegeu o PC</td><td><b>Mais informações &gt; Executar mesmo assim</b></td></tr>
+<tr><td>não tem acesso à pasta</td><td>Adicionar a pasta indicada em <b>Configurações &gt; Scripts</b></td></tr>
+<tr><td>não está aberto</td><td>Abrir <code>Graphic Sync.bat</code> e repetir</td></tr>
+<tr><td>Esperada 1 página por Layout</td><td>Exportar um PDF por Layout</td></tr>
+<tr><td>decisões por tomar</td><td>Botão <b>Decidir...</b>: ficar com a tua versão ou com a do Archicad</td></tr>
+<tr><td>Está tudo em dia, mas mudaste o Archicad</td><td>Ver na janela se o <b>PDF vigiado</b> é o que estás a exportar</td></tr>
+</table>
+<p>Uma folha A0 muito carregada pode demorar um a dois minutos a ler depois de exportada. A janela mostra "A trabalhar...".</p>
+<p>Para pedir ajuda: uma imagem da janela e o ficheiro <code>erros.txt</code> da pasta <code>GraphicSync</code>. Pode conter nomes dos teus projetos: não o publiques.</p>
+ADDON
+</body></html>

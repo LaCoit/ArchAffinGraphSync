@@ -4,9 +4,11 @@ Lê os PDFs dos Layouts, reconhece cada objeto entre versões e calcula o que mu
 
 ## Windows
 
-Arrastar a pasta `GraphicSync` do projeto para `iniciar.bat`. A primeira vez instala o necessário na pasta `.venv`, ao lado. Só precisa de [Python](https://www.python.org/downloads/) 3.11 ou mais recente.
+Abrir `Graphic Sync.bat`. É a janela do programa: adiciona-se o PDF de cada Layout uma vez, e a partir daí ela vigia o ficheiro, responde ao Affinity e mostra o que há a decidir. Só pode estar aberta uma; largar PDFs em cima do `.bat` entrega-os à que já estiver aberta.
 
-Sem o Add-On: arrastar os PDFs dos Layouts para `importar.bat`. O projeto é criado na pasta `GraphicSync`, ao lado dos PDFs, e o nome do ficheiro identifica o Layout.
+O pacote para Windows (`tools/build_windows.sh`) traz Python e bibliotecas. A partir do código-fonte é preciso [Python](https://www.python.org/downloads/) 3.11 ou mais recente, e a primeira vez instala o resto em `.venv`.
+
+A pasta de trabalho é `<utilizador>\GraphicSync`, com um projeto por cada pasta de PDFs. Se já existir uma pasta `GraphicSync` com projeto ao lado do PDF, é essa que se usa.
 
 Primeira experiência, passo a passo: `docs/11_TESTAR_NO_WINDOWS.md`.
 
@@ -16,7 +18,7 @@ Primeira experiência, passo a passo: `docs/11_TESTAR_NO_WINDOWS.md`.
 
 | Comando | Para quê |
 |---|---|
-| `run PROJETO` | Fica à espera do Archicad e do Affinity (é o que o `iniciar.bat` faz) |
+| `run PROJETO` | Fica à espera do Archicad e do Affinity (um projeto só, sem janela) |
 | `import PROJETO planta.pdf --name "Planta piso 1"` | Usar **sem o Add-On**: um PDF de uma página, publicado à mão. Usar sempre o mesmo nome para o mesmo Layout |
 | `status PROJETO` | Layouts, instâncias, alterações locais, conflitos e respetivos IDs |
 | `resolve PROJETO INSTÂNCIA OBJETO --keep local` ou `source` | Decidir um conflito. Se o objeto saiu do Archicad, `source` apaga-o; sem decisão, fica |
@@ -38,6 +40,7 @@ Com o Claude Code aberto neste repositório, a skill `graphicsync` permite pergu
 ## O que fica na pasta do projeto
 
 - `graphicsync.manifest.json`: estado aceite. Não editar.
+- `.graphicsync/sources.json`: que PDF corresponde a cada Layout e o que já foi lido.
 - `exports/`: último PDF aceite de cada Layout e, em `exports/images/`, as imagens que o script põe no documento.
 - `.graphicsync/backups/`: últimas 30 versões do manifesto; em `affinity/`, as últimas 10 de cada documento, tal como estava **guardado** antes de cada plano com alterações.
 - `.staging/`: publicações por tratar. As recusadas ficam lá com `job.failed.json`.
