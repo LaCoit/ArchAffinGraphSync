@@ -87,3 +87,10 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 - Pacote para Windows com tudo incluído: `tools/build_windows.sh`.
 - Add-On compilado com IDs registados na Graphisoft: publica no Archicad 30 com licença educacional, e avisa o programa Graphic Sync, que lê a publicação sozinho.
 - Reinstalar o `GraphicSync.afscript`: o script mudou.
+
+## 0.10.0 — 27-12-2026
+- `GraphicSync.exe`: um só ficheiro, sem instalador, com o motor, o script do Affinity, o Add-On e o guia. Compilado e testado em Windows no GitHub (`programa.yml`).
+- O script do Affinity importa-se uma última vez. O que fica na Biblioteca é um carregador (`loader.js`); o código verdadeiro atualiza-se com o programa (ADR-024).
+- Add-On: aceita qualquer Publisher Set, deixa escolher as folhas, lembra-se da escolha e abre o programa se estiver fechado.
+- Botão para instalar o Add-On no Archicad 30.
+- Um projeto `.pla` explica agora como o guardar em `.pln`.

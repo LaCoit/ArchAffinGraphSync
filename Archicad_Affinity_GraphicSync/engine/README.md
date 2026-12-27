@@ -6,7 +6,7 @@ Lê os PDFs dos Layouts, reconhece cada objeto entre versões e calcula o que mu
 
 Abrir `Graphic Sync.bat`. É a janela do programa: adiciona-se o PDF de cada Layout uma vez, e a partir daí ela vigia o ficheiro, responde ao Affinity e mostra o que há a decidir. Só pode estar aberta uma; largar PDFs em cima do `.bat` entrega-os à que já estiver aberta.
 
-O pacote para Windows (`tools/build_windows.sh`) traz Python e bibliotecas. A partir do código-fonte é preciso [Python](https://www.python.org/downloads/) 3.11 ou mais recente, e a primeira vez instala o resto em `.venv`.
+O `GraphicSync.exe` (workflow *Programa Windows*) traz tudo. A partir do código-fonte é preciso [Python](https://www.python.org/downloads/) 3.11 ou mais recente, e a primeira vez instala o resto em `.venv`.
 
 A pasta de trabalho é `<utilizador>\GraphicSync`, com um projeto por cada pasta de PDFs. Se já existir uma pasta `GraphicSync` com projeto ao lado do PDF, é essa que se usa.
 

@@ -68,3 +68,6 @@
 
 ## ADR-023 — Uma janela, e o PDF é que manda
 **Estado:** aceite; substitui os dois `.bat`. No primeiro teste de um utilizador em Windows, exportar o PDF de novo não bastava: era preciso voltar a entregá-lo ao motor, e nada o dizia. O motor passa a guardar de onde veio cada PDF e a lê-lo quando muda, em segundo plano e antes de cada plano. A pasta de trabalho é fixa, `<utilizador>/GraphicSync`, porque o script a consegue descobrir e só essa precisa de autorização no Affinity. A janela é em Tk: vem com o Python, sem mais dependências nem servidor local. O Affinity continua a mandar: nada é aplicado sem o utilizador executar o script. Custo: o projeto deixa de viajar com a pasta dos PDFs.
+
+## ADR-024 — O script do Affinity é um carregador
+**Estado:** aceite. A Biblioteca não deixa substituir um script com o mesmo nome, e cada versão obrigava a apagar e importar. O `.afscript` passa a ter só o `loader.js`, que faz `require` do `graphicsync.js` mantido pelo programa em `<utilizador>/GraphicSync`. O Affinity documenta esta via nas Configurações ("os scripts também podem importar módulos desses locais"). A geração de código a partir de texto continua desligada. Custo: quem puder escrever nessa pasta pode mudar o que o script faz; é a pasta do próprio utilizador.

@@ -1,24 +1,24 @@
 # Add-On Archicad 30 — Graphic Sync
 
-Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Publicar Layouts...** publica cada Layout num PDF e escreve o `job.json` para o motor (`specs/job-contract.md` v0.4).
+Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Enviar folhas para o Affinity...** publica cada Layout num PDF e escreve o `job.json` para o motor (`specs/job-contract.md` v0.4).
 
 **Estado: com IDs registados, publicou 22 de 22 Layouts no Archicad 30.0.0 INT com licença educacional (Linux/Wine).** Falta confirmar em Windows. Usar primeiro numa cópia do projeto.
 
 | Opção | O que faz |
 |---|---|
-| Publicar Layouts... | Descrito abaixo |
+| Enviar folhas para o Affinity... | Descrito abaixo |
 | Abrir a pasta GraphicSync | Abre a pasta ao lado do `.pln` |
 | Ver o registo da última publicação | Abre o `addon-ultima-execucao.txt` |
 | Como usar... | Passos resumidos |
 
 ## O que faz
 
-1. Procura o Publisher Set chamado exatamente `Graphic Sync`. É nele que se escolhem os Layouts: publica todos os que lá estiverem.
-2. Identifica cada Layout pelo GUID, nunca pelo nome. Um item que não consiga identificar fica de fora e aparece na confirmação.
-3. Mostra a lista e pede confirmação.
+1. Mostra os Publisher Sets do projeto, com qualquer nome, e os Layouts do que for escolhido. A escolha fica em `addon-escolha.txt`.
+2. Identifica cada Layout pelo GUID, nunca pelo nome. Um item que não consiga identificar fica de fora.
+3. Envia só os Layouts com visto. Os outros ficam como estavam no motor.
 4. Atualiza os Drawings que o Archicad não dê como atuais. Num projeto acabado de abrir são quase todos, e pode demorar minutos. Se algum não atualizar, avisa e pergunta se deve continuar.
 5. Publica um Layout de cada vez, numa pasta só dele, e exige exatamente um PDF completo. À primeira falha pergunta se deve continuar.
-6. Escreve `GraphicSync/.staging/<job_id>/job.json` e deixa um recado em `<utilizador>/GraphicSync/.abrir`. O programa Graphic Sync trata-o logo, ou quando for aberto.
+6. Escreve `GraphicSync/.staging/<job_id>/job.json` e deixa um recado em `<utilizador>/GraphicSync/.abrir`. Se o programa Graphic Sync estiver fechado, abre-o (caminho em `programa.txt`, escrito pelo próprio `.exe`).
 
 A pasta `GraphicSync` fica ao lado do `.pln`. O Add-On não guarda o `.pln`; atualizar Drawings pode deixá-lo com alterações por guardar.
 
@@ -62,7 +62,7 @@ Para abrir em modo DEMO: `Archicad.exe -DEMO`.
 
 Usar uma **cópia** de um projeto, já guardada como `.pln`, com dois Layouts de tamanhos diferentes.
 
-1. No Publisher, criar um set chamado `Graphic Sync`, juntar os dois Layouts e escolher o formato PDF.
+1. No Publisher, num set qualquer, juntar os dois Layouts e escolher o formato PDF.
 2. Correr o comando. A confirmação deve mostrar os dois Layouts, e nada em "Ficam de fora".
 3. Publicar. Em `.staging/<job_id>` devem ficar dois PDFs e o `job.json`. Abrir cada PDF e confirmar que é o Layout com esse GUID e esse tamanho.
 4. Mudar o nome de um Layout e repetir: o `source_layout_guid` e o `project_id` têm de ser iguais aos anteriores.
@@ -76,11 +76,10 @@ Em qualquer caso, enviar o `addon-ultima-execucao.txt`. Contém caminhos e nomes
 ## Limites
 
 - Só projetos `.pln` guardados; Teamwork é recusado.
-- Um só Publisher Set, com nome fixo. Não há janela para escolher Layouts: preferiu-se isto a uma interface que ainda não se pode testar.
 - Se alguns Layouts falharem, o job é criado com os restantes, e a mensagem final indica os que faltam.
 - Drawings colocados no Master Layout não são verificados.
 - Se o set não estiver em PDF, o Add-On avisa antes de publicar, mas depende do que o Archicad indicar. Não usar neste set itens configurados para impressora.
-- Publicar altera a pasta de destino guardada no set `Graphic Sync`. Não usar esse set para outros fins.
+- A pasta de destino guardada no set não muda (TESTED, 27-12-2026; o registo mostra-a antes e depois).
 - Guardar o `.pln` com outro nome na mesma pasta faz o Add-On perguntar se é o mesmo projeto.
 
 ## FACT / HYPOTHESIS / TESTED

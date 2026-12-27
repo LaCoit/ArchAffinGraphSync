@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Graphic Sync 0.9.0</title>
+<title>Graphic Sync 0.10.0</title>
 <style>
 body{font:17px/1.6 "Segoe UI",system-ui,sans-serif;color:#1d2521;background:#fff;max-width:46rem;margin:2.5rem auto;padding:0 1.25rem}
 h1{font-size:1.9rem;line-height:1.2;margin:0 0 .5rem}h2{font-size:1.3rem;margin:2.5rem 0 .5rem;padding-top:1rem;border-top:1px solid #d5dcd8}
@@ -9,17 +9,16 @@ table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{text-align:left;ve
 img{max-width:100%;border:1px solid #d5dcd8}.aviso{background:#fff6df;padding:.8rem 1rem;border-radius:4px}
 @media print{body{margin:0;font-size:11pt}h2{break-after:avoid}}
 </style></head><body>
-<h1>Graphic Sync 0.9.0</h1>
+<h1>Graphic Sync 0.10.0</h1>
 <p>Leva um Layout do Archicad para o Affinity e, quando o PDF muda, atualiza só o que mudou. O que alterares no Affinity fica.</p>
-<p class="aviso">Trabalha com cópias dos teus documentos até ganhares confiança. Não há nada para instalar: extrai o ZIP inteiro para uma pasta fixa.</p>
+<p class="aviso">Trabalha com cópias dos teus documentos até ganhares confiança. Não há nada para instalar: guarda o <code>GraphicSync.exe</code> numa pasta fixa e abre-o.</p>
 
 <h2>Preparar (uma vez)</h2>
 <ol>
-<li>Antes de extrair: botão direito no ZIP &gt; <b>Propriedades</b> &gt; <b>Desbloquear</b>, se aparecer.</li>
-<li>Abre <code>Graphic Sync.bat</code>. Aparece a janela do programa e os passos do Affinity.</li>
+<li>Abre <code>GraphicSync.exe</code>. Na primeira vez o Windows pode avisar: <b>Mais informações &gt; Executar mesmo assim</b>.</li>
 <li>No Affinity, <b>Configurações &gt; Scripts</b>: liga <b>Ativar scripts do Affinity</b> e, em <b>Acesso ao sistema de arquivos</b>, adiciona a pasta <code>C:\Users\(o teu nome)\GraphicSync</code>. A janela tem um botão para copiar o caminho certo.</li>
 <li><b>Janela &gt; Scripts &gt; Biblioteca de scripts</b>. Apaga o <i>Graphic Sync</i> antigo, se existir: botão direito &gt; <b>Excluir script...</b></li>
-<li>Na linha da categoria <b>Padrão</b>, clica no ícone de lista à direita &gt; <b>Importar script...</b> &gt; <code>GraphicSync.afscript</code>.<br>
+<li>Na linha da categoria <b>Padrão</b>, clica no ícone de lista à direita &gt; <b>Importar script...</b> &gt; <code>GraphicSync.afscript</code>, que está nessa mesma pasta <code>GraphicSync</code>. Só se importa uma vez: depois atualiza-se com o programa.<br>
 Não uses <i>Importar scripts...</i> (no plural) da seta do painel: essa opção não mostra este ficheiro.</li>
 </ol>
 
@@ -45,7 +44,7 @@ Não uses <i>Importar scripts...</i> (no plural) da seta do painel: essa opção
 <tr><th>Mensagem</th><th>O que fazer</th></tr>
 <tr><td>O Windows protegeu o PC</td><td><b>Mais informações &gt; Executar mesmo assim</b></td></tr>
 <tr><td>não tem acesso à pasta</td><td>Adicionar a pasta indicada em <b>Configurações &gt; Scripts</b></td></tr>
-<tr><td>não está aberto</td><td>Abrir <code>Graphic Sync.bat</code> e repetir</td></tr>
+<tr><td>não está aberto</td><td>Abrir <code>GraphicSync.exe</code> e repetir</td></tr>
 <tr><td>Esperada 1 página por Layout</td><td>Exportar um PDF por Layout</td></tr>
 <tr><td>decisões por tomar</td><td>Botão <b>Decidir...</b>: ficar com a tua versão ou com a do Archicad</td></tr>
 <tr><td>Está tudo em dia, mas mudaste o Archicad</td><td>Ver na janela se o <b>PDF vigiado</b> é o que estás a exportar</td></tr>
@@ -53,12 +52,13 @@ Não uses <i>Importar scripts...</i> (no plural) da seta do painel: essa opção
 <p>Uma folha A0 muito carregada pode demorar um a dois minutos a ler depois de exportada. A janela mostra "A trabalhar...".</p>
 <p>Para pedir ajuda: uma imagem da janela e o ficheiro <code>erros.txt</code> da pasta <code>GraphicSync</code>. Pode conter nomes dos teus projetos: não o publiques.</p>
 <h2>Add-On do Archicad 30 (opcional)</h2>
-<p>Dispensa exportar os PDFs à mão: publica todos os Layouts de uma vez. Usa-o primeiro numa <b>cópia</b> do projeto.</p>
+<p>Dispensa exportar os PDFs à mão. Usa-o primeiro numa <b>cópia</b> do projeto.</p>
 <ol>
-<li>Com o Archicad fechado, copia <code>GraphicSync.apx</code> (pasta <code>AddOn-Archicad30</code>) para <code>C:\Program Files\Graphisoft\Archicad 30\Add-Ons\Local</code>. Ao abrir o Archicad aparece o menu <b>Graphic Sync</b>.</li>
-<li>No Publisher, cria um set chamado <b>Graphic Sync</b> com os Layouts que queres, em formato PDF. Guarda o projeto. São todos publicados e lidos de cada vez, e uma planta carregada pode levar meio minuto: deixa lá só os que estás a usar.</li>
-<li>No Affinity, autoriza também a pasta <code>GraphicSync</code> que aparece ao lado do <code>.pln</code> depois da primeira publicação.</li>
-<li>Daí em diante: <b>Graphic Sync &gt; Publicar Layouts...</b> no Archicad e, no Affinity, duplo clique em <b>Graphic Sync</b>. O programa Graphic Sync tem de estar aberto.</li>
+<li>Fecha o Archicad. No Graphic Sync, <b>Archicad... &gt; Instalar</b> e aceita a permissão. Ao abrir o Archicad aparece o menu <b>Graphic Sync</b>. Se já tinhas o Add-On noutra pasta, retira esse primeiro no Gestor de Add-Ons.</li>
+<li>O projeto tem de ser um <code>.pln</code> guardado. Um <code>.pla</code> guarda-se antes como <code>.pln</code>.</li>
+<li><b>Graphic Sync &gt; Enviar folhas para o Affinity...</b>: escolhe um Publisher Set, <b>com qualquer nome</b>, põe o visto nas folhas e carrega em <b>Enviar</b>. As folhas têm de estar em formato PDF nesse set. O programa abre sozinho e a escolha fica guardada.</li>
+<li>Na primeira vez de cada projeto, autoriza no Affinity a pasta <code>GraphicSync</code> que apareceu ao lado do <code>.pln</code>.</li>
+<li>No Affinity, duplo clique em <b>Graphic Sync</b>.</li>
 </ol>
-<p>Um Layout publicado pelo Add-On e o mesmo Layout adicionado por PDF contam como folhas diferentes. Escolhe um dos caminhos para cada documento do Affinity.</p>
+<p>Um Layout enviado pelo Add-On e o mesmo Layout adicionado por PDF contam como folhas diferentes. Escolhe um dos caminhos para cada documento do Affinity.</p>
 </body></html>

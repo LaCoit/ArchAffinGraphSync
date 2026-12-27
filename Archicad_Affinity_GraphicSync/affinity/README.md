@@ -58,7 +58,7 @@ Os conflitos decidem-se no botão **Decidir...** da janela do Graphic Sync.
 
 ## Gerar o `GraphicSync.afscript`
 
-Só o Affinity o cria. Depois de mudar `graphicsync.js`: guardar o código na Biblioteca com o nome *Graphic Sync*, só com a permissão *Sistema de arquivos*, botão direito > **Exportar script...** e substituir o ficheiro. O teste em Node falha enquanto estiver desatualizado.
+Só o Affinity o cria. Só é preciso se mudar o `loader.js` (o `graphicsync.js` segue com o programa): guardar o código na Biblioteca com o nome *Graphic Sync*, só com a permissão *Sistema de arquivos*, botão direito > **Exportar script...** e substituir o ficheiro. O teste em Node falha enquanto estiver desatualizado.
 
 ## Testes
 
