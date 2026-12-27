@@ -344,6 +344,8 @@ def main(arguments=None):
     hub.mkdir(parents=True, exist_ok=True)
     if sys.stderr is None:  # pythonw não tem consola: os erros inesperados ficam num ficheiro
         sys.stdout = sys.stderr = open(hub / "erros.txt", "a", encoding="utf-8", buffering=1)
+    if getattr(sys, "frozen", False):  # para o Add-On conseguir abrir o programa
+        (hub / "programa.txt").write_text(str(Path(sys.executable)), encoding="utf-8")
     only_one = OnlyOne(hub)
     if not only_one.first:
         only_one.send(paths)

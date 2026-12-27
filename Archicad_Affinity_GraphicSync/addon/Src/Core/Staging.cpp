@@ -88,6 +88,9 @@ fs::path ProjectDirectoryFor (const fs::path& plnFile)
 {
 	if (!plnFile.is_absolute ())
 		throw std::runtime_error ("O caminho do projeto não é absoluto: " + PathToUtf8 (plnFile));
+	if (LowerExtension (plnFile) == ".pla")
+		throw std::runtime_error ("Este projeto está aberto a partir de um arquivo (.pla).\n\nUse Ficheiro > Guardar como (File > Save As), "
+								  "escolha o tipo Projeto Archicad (.pln), numa pasta sua, e tente outra vez.");
 	if (LowerExtension (plnFile) != ".pln")
 		throw std::runtime_error ("Só são aceites projetos .pln: " + PathToUtf8 (plnFile));
 	return plnFile.parent_path () / "GraphicSync";
@@ -214,6 +217,47 @@ void AnnounceProject (const fs::path& userDirectory, const fs::path& projectDire
 	const fs::path inbox = userDirectory / "GraphicSync" / ".abrir";
 	fs::create_directories (inbox);
 	WriteFileAtomically (inbox / (jobId + ".json"), "{\"paths\": [\"" + EscapeJson (PathToUtf8 (projectDirectory)) + "\"]}\n");
+}
+
+
+Choice ReadChoice (const fs::path& projectDirectory)
+{
+	Choice choice;
+	std::ifstream stream (projectDirectory / "addon-escolha.txt", std::ios::binary);
+	std::string line;
+	while (std::getline (stream, line)) {
+		const std::string guid = NormalizeGuid (line);
+		if (guid.empty ())
+			continue;
+		if (choice.setGuid.empty ())
+			choice.setGuid = guid;
+		else
+			choice.layoutGuids.insert (guid);
+	}
+	return choice;
+}
+
+
+void WriteChoice (const fs::path& projectDirectory, const Choice& choice)
+{
+	CreateRealDirectory (projectDirectory);
+	std::string text = choice.setGuid + "\n";
+	for (const std::string& guid : choice.layoutGuids)
+		text += guid + "\n";
+	WriteFileAtomically (projectDirectory / "addon-escolha.txt", text);
+}
+
+
+fs::path ReadProgramPath (const fs::path& userDirectory)
+{
+	std::ifstream stream (userDirectory / "GraphicSync" / "programa.txt", std::ios::binary);
+	std::string line;
+	std::getline (stream, line);
+	while (!line.empty () && (line.back () == '\r' || line.back () == ' '))
+		line.pop_back ();
+	const fs::path program = PathFromUtf8 (line);
+	std::error_code ignored;
+	return program.is_absolute () && LowerExtension (program) == ".exe" && fs::is_regular_file (program, ignored) ? program : fs::path ();
 }
 
 }

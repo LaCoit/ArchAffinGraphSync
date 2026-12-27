@@ -211,6 +211,22 @@ static void TestFiles (const fs::path& root)
 		   == "{\"paths\": [\"" + EscapeJson (PathToUtf8 (project)) + "\"]}\n");
 	CHECK (Throws ([&] { AnnounceProject ("", project, GuidA); }));
 
+	// Escolha da última vez.
+	CHECK (ReadChoice (project).setGuid.empty ());
+	Choice choice;
+	choice.setGuid = GuidA;
+	choice.layoutGuids = { GuidB, GuidC };
+	WriteChoice (project, choice);
+	CHECK (ReadChoice (project).setGuid == GuidA && ReadChoice (project).layoutGuids == choice.layoutGuids);
+
+	// Programa: só um .exe que exista.
+	CHECK (ReadProgramPath (root / "utilizador").empty ());
+	Put (root / "utilizador" / "GraphicSync.exe", "x");
+	Put (root / "utilizador" / "GraphicSync" / "programa.txt", PathToUtf8 (root / "utilizador" / "GraphicSync.exe") + "\r\n");
+	CHECK (ReadProgramPath (root / "utilizador") == root / "utilizador" / "GraphicSync.exe");
+	Put (root / "utilizador" / "GraphicSync" / "programa.txt", PathToUtf8 (root / "utilizador" / "nao-existe.exe"));
+	CHECK (ReadProgramPath (root / "utilizador").empty ());
+
 	// Limpeza: só a pasta do job.
 	RemoveJobDirectory (project, "..");
 	CHECK (fs::exists (job));

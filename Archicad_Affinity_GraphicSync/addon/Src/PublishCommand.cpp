@@ -10,6 +10,7 @@
 #include "Core/JobContract.hpp"
 #include "Core/Staging.hpp"
 #include "PublishCommand.hpp"
+#include "PublishDialog.hpp"
 
 #include <cstdio>
 #include <set>
@@ -23,7 +24,6 @@ namespace GraphicSync {
 
 namespace {
 
-const char PublisherSetName[] = "Graphic Sync";
 const char ArchicadVersion[] = "30";
 const char ReportFileName[] = "addon-ultima-execucao.txt";
 
@@ -129,28 +129,39 @@ fs::path GetSavedProjectFile ()
 }
 
 
-API_NavigatorSet FindPublisherSet ()
+std::vector<API_NavigatorSet> GetPublisherSets ()
 {
 	Int32 setCount = 0;
 	Require (ACAPI_Navigator_GetNavigatorSetNum (&setCount), "Não foi possível listar os Publisher Sets");
 
-	API_NavigatorSet found = {};
-	int matches = 0;
+	std::vector<API_NavigatorSet> sets;
 	for (Int32 i = 0; i < setCount; ++i) {
 		API_NavigatorSet set = {};
 		set.mapId = API_PublisherSets;
 		Int32 index = i;
 		Require (ACAPI_Navigator_GetNavigatorSet (&set, &index), "Não foi possível ler um Publisher Set");
-		if (std::string (set.name) == PublisherSetName) {
-			found = set;
-			++matches;
-		}
+		sets.push_back (set);
 	}
-	if (matches != 1) {
-		throw std::runtime_error (std::string (matches == 0 ? "Não existe" : "Existe mais do que um") + " Publisher Set chamado \"" + PublisherSetName
-			+ "\".\n\nCrie um só, com esse nome exato, adicione os Layouts a sincronizar e escolha o formato PDF.");
-	}
-	return found;
+	if (sets.empty ())
+		throw std::runtime_error ("Este projeto não tem nenhum Publisher Set.\n\nCrie um no Publisher, com qualquer nome, e junte-lhe Layouts em formato PDF.");
+	return sets;
+}
+
+
+// Pasta de destino guardada no set, para o registo: publicar para a pasta do job não a deve mudar.
+std::string OutputPathOf (Int32 setIndex)
+{
+	API_NavigatorSet set = {};
+	set.mapId = API_PublisherSets;
+	set.wantsExtraInfo = true;
+	GS::UniString text;
+	if (ACAPI_Navigator_GetNavigatorSet (&set, &setIndex) == NoError && set.path != nullptr)
+		set.path->ToPath (&text);
+	delete set.path;
+	delete set.host;
+	delete set.dirName;
+	delete set.twFileServerPath;
+	return ToUtf8 (text);
 }
 
 
@@ -423,35 +434,106 @@ std::string GetProjectId (const fs::path& projectDirectory, const std::string& p
 }
 
 
+fs::path UserDirectory ()
+{
+	wchar_t user[MAX_PATH] = {};
+	const DWORD length = GetEnvironmentVariableW (L"USERPROFILE", user, MAX_PATH);
+	return length > 0 && length < MAX_PATH ? fs::path (user) : fs::path ();
+}
+
+
+// O programa tranca o primeiro byte de .aberto enquanto está a correr.
+bool IsProgramRunning (const fs::path& user)
+{
+	const HANDLE file = CreateFileW ((user / "GraphicSync" / ".aberto").c_str (), GENERIC_READ | GENERIC_WRITE,
+									 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (file == INVALID_HANDLE_VALUE)
+		return false;
+	const bool free = LockFile (file, 0, 0, 1, 0) != FALSE;
+	if (free)
+		UnlockFile (file, 0, 0, 1, 0);
+	CloseHandle (file);
+	return !free;
+}
+
+
+// Abre o programa se estiver fechado. Falso se não se conseguir.
+bool StartProgram (const fs::path& user)
+{
+	if (IsProgramRunning (user))
+		return true;
+	const fs::path program = ReadProgramPath (user);
+	if (program.empty ())
+		return false;
+	const HINSTANCE result = ShellExecuteW (nullptr, L"open", program.c_str (), nullptr, program.parent_path ().c_str (), SW_SHOWNOACTIVATE);
+	return reinterpret_cast<INT_PTR> (result) > 32;
+}
+
+
 void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Report& report)
 {
 	report.Add ("projeto: " + PathToUtf8 (plnFile));
 
-	const API_NavigatorSet publisherSet = FindPublisherSet ();
-	report.Add ("publisher set: guid=" + ToGuidText (publisherSet.guid) + " rootGuid=" + ToGuidText (publisherSet.rootGuid));
+	const std::vector<API_NavigatorSet> sets = GetPublisherSets ();
+	const std::vector<std::string> knownLayouts = GetAllLayoutGuids ();
+	const Choice last = ReadChoice (projectDirectory);
+	size_t selected = 0;
+	std::vector<GS::UniString> names;
+	for (size_t i = 0; i < sets.size (); ++i) {
+		names.push_back (GS::UniString (sets[i].name));
+		if (ToGuidText (sets[i].guid) == last.setGuid)
+			selected = i;
+	}
 
-	std::set<std::string> seen;
 	std::vector<LayoutItem> layouts;
-	std::vector<std::string> ignored;
-	std::vector<std::string> notPdf;
-	CollectLayouts (publisherSet.rootGuid, GetAllLayoutGuids (), seen, layouts, ignored, notPdf, report);
-	if (layouts.empty ())
-		throw std::runtime_error (std::string ("O Publisher Set \"") + PublisherSetName + "\" não tem nenhum Layout que se possa publicar.\n\n" + BulletList (ignored));
+	const auto readSheets = [&] (size_t index, GS::UniString& note) {
+		std::set<std::string> seen;
+		std::vector<std::string> ignored, notPdf;
+		std::string text;
+		layouts.clear ();
+		try {
+			CollectLayouts (sets[index].rootGuid, knownLayouts, seen, layouts, ignored, notPdf, report);
+		} catch (const std::exception& e) {
+			layouts.clear ();
+			text = std::string (e.what ()) + "\n";
+		}
+		if (layouts.empty () && text.empty ())
+			text += "Este set não tem Layouts. Escolha outro.\n";
+		if (!ignored.empty ())
+			text += "Ficam de fora " + std::to_string (ignored.size ()) + " item(ns) que não são Layouts ou estão repetidos.\n";
+		if (!notPdf.empty ())
+			text += "ATENÇÃO: " + std::to_string (notPdf.size ()) + " folha(s) não estão em formato PDF neste set.\n";
+		if (IsDemo ())
+			text += "ATENÇÃO: o modo DEMO não deixa gravar PDFs.\n";
+		note = FromUtf8 (text);
 
-	// Confirmação: mostra o que vai sair e o que fica de fora.
-	std::vector<std::string> labels;
-	for (const LayoutItem& layout : layouts)
-		labels.push_back (layout.Label ());
-	std::string question = BulletList (labels);
-	if (!ignored.empty ())
-		question += "\nFicam de fora:\n" + BulletList (ignored);
-	if (!notPdf.empty ())
-		question += "\nATENÇÃO, estes não parecem estar em formato PDF no Publisher Set:\n" + BulletList (notPdf);
-	if (IsDemo ())
-		question += "\nATENÇÃO: o Archicad está em modo DEMO, que não deixa gravar PDFs.\n";
-	question += "\nOs Drawings destes Layouts serão atualizados no projeto (o ficheiro .pln não é guardado).";
-	if (!Ask (notPdf.empty () && ignored.empty () && !IsDemo () ? DG_INFORMATION : DG_WARNING, "Publicar " + std::to_string (layouts.size ()) + " Layout(s)?", question, "Publicar"))
+		std::vector<SheetRow> rows;
+		for (const LayoutItem& layout : layouts)
+			rows.push_back ({ FromUtf8 (layout.Label ()), layouts.size () == 1 || last.layoutGuids.count (layout.data.sourceLayoutGuid) > 0 });
+		return rows;
+	};
+
+	{
+		PublishDialog dialog (names, selected, readSheets);
+		if (!dialog.Invoke ())
+			throw Cancelled ();
+		selected = dialog.SelectedSet ();
+		std::vector<LayoutItem> chosen;
+		for (size_t index : dialog.TickedSheets ())
+			chosen.push_back (layouts[index]);
+		layouts = chosen;
+	}
+	if (layouts.empty ())
 		throw Cancelled ();
+	const API_NavigatorSet publisherSet = sets[selected];
+	report.Add ("publisher set: guid=" + ToGuidText (publisherSet.guid) + " rootGuid=" + ToGuidText (publisherSet.rootGuid)
+				+ " escolhidas=" + std::to_string (layouts.size ()));
+	report.Add ("destino do set antes: " + OutputPathOf (static_cast<Int32> (selected)));
+	Choice choice;
+	choice.setGuid = ToGuidText (publisherSet.guid);
+	for (const LayoutItem& layout : layouts)
+		choice.layoutGuids.insert (layout.data.sourceLayoutGuid);
+	WriteChoice (projectDirectory, choice);
 
 	Job job;
 	job.projectId = GetProjectId (projectDirectory, PathToUtf8 (plnFile.filename ()));
@@ -506,15 +588,18 @@ void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Repo
 		throw;
 	}
 
-	std::string result = "Agora, no Affinity, execute o script Graphic Sync.\nO programa Graphic Sync tem de estar aberto.\n";
+	report.Add ("destino do set depois: " + OutputPathOf (static_cast<Int32> (selected)));
+
+	std::string result = "Agora, no Affinity, execute o script Graphic Sync.\n";
 	try {
-		wchar_t user[MAX_PATH] = {};
-		const DWORD length = GetEnvironmentVariableW (L"USERPROFILE", user, MAX_PATH);
-		AnnounceProject (length > 0 && length < MAX_PATH ? fs::path (user) : fs::path (), projectDirectory, job.jobId);
+		const fs::path user = UserDirectory ();
+		AnnounceProject (user, projectDirectory, job.jobId);
+		if (!StartProgram (user))
+			result += "\nAbra o programa Graphic Sync: não está aberto e não sei onde está.\n";
 	} catch (const std::exception& e) {
 		// A publicação está feita; só falta o programa saber dela.
 		report.Add (std::string ("aviso ao programa falhou: ") + e.what ());
-		result = "No programa Graphic Sync, largue esta pasta em cima de Graphic Sync.bat:\n" + PathToUtf8 (projectDirectory) + "\n";
+		result = "Abra o programa Graphic Sync e largue em cima dele esta pasta:\n" + PathToUtf8 (projectDirectory) + "\n";
 	}
 	if (!failed.empty ())
 		result += "\nNÃO foram publicados:\n" + BulletList (failed, 5);
@@ -604,11 +689,11 @@ void OpenLastReport ()
 void ShowHelp ()
 {
 	ShowMessage (DG_INFORMATION, "Como usar",
-				 std::string ("1. No Publisher, crie um set chamado \"") + PublisherSetName + "\", junte os Layouts e escolha o formato PDF.\n"
-				 "2. Guarde o projeto e escolha Publicar Layouts.\n"
-				 "3. Deixe aberto o programa Graphic Sync: recebe sozinho o que publicar.\n"
+				 std::string ("1. Tenha os Layouts num Publisher Set, com qualquer nome, em formato PDF.\n"
+				 "2. Guarde o projeto e escolha Enviar folhas para o Affinity.\n"
+				 "3. Escolha o set e as folhas. O programa Graphic Sync abre sozinho, se já tiver sido aberto uma vez.\n"
 				 "4. No Affinity, execute o script Graphic Sync.\n\n"
-				 "Instruções: https://github.com/LaCoit/ArchAffinGraphSync"
+				 "Instruções: https://github.com/LaCoit/ArchAffinGraphSync")
 				 + (IsDemo () ? "\n\nO Archicad está em modo DEMO: identifica os Layouts, mas não deixa gravar PDFs." : ""));
 }
 

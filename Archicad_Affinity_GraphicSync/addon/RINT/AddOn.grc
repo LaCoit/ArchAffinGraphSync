@@ -7,7 +7,7 @@
 
 'STR#' ID_ADDON_MENU "Menu" {
 /* [   ] */		"Graphic Sync"
-/* [  1] */		"Publicar Layouts... ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET ^10001"
+/* [  1] */		"Enviar folhas para o Affinity... ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET ^10001"
 }
 
 'STR#' ID_ADDON_MENU_FOLDER "Menu: pasta" {
@@ -23,4 +23,26 @@
 'STR#' ID_ADDON_MENU_HELP "Menu: ajuda" {
 /* [   ] */		"Graphic Sync"
 /* [  1] */		"Como usar... ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
+}
+
+'GDLG' ID_PUBLISH_DIALOG Modal 0 0 460 420 "Graphic Sync" {
+/* [  1] */ Button			340  384  110   24	LargePlain  "Enviar"
+/* [  2] */ Button			220  384  110   24	LargePlain  "Cancelar"
+/* [  3] */ LeftText		 10   12  110   18	LargePlain  "Publisher Set"
+/* [  4] */ PopupControl	124   10  326   22	50  0
+/* [  5] */ SingleSelList	 10   44  440  270	LargePlain  PartialItems  20
+/* [  6] */ Button			 10  384   90   24	LargePlain  "Todas"
+/* [  7] */ Button			106  384   90   24	LargePlain  "Nenhuma"
+/* [  8] */ LeftText		 10  322  440   54	SmallPlain  ""
+}
+
+'DLGH' ID_PUBLISH_DIALOG DLG_GraphicSync_Publish {
+1	""	Button_Publish
+2	""	Button_Cancel
+3	""	LeftText_Set
+4	""	PopupControl_Set
+5	""	SingleSelList_Sheets
+6	""	Button_All
+7	""	Button_None
+8	""	LeftText_Note
 }

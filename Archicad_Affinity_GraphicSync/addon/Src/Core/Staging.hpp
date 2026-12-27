@@ -3,6 +3,7 @@
 #pragma once
 
 #include <filesystem>
+#include <set>
 #include <string>
 
 namespace GraphicSync {
@@ -53,5 +54,16 @@ void					WriteFileAtomically (const std::filesystem::path& file, const std::stri
 // Recado para o programa Graphic Sync, que o lê logo ou quando abrir: há um projeto com publicações por tratar.
 // userDirectory é a pasta do utilizador; o programa trabalha em <userDirectory>/GraphicSync.
 void					AnnounceProject (const std::filesystem::path& userDirectory, const std::filesystem::path& projectDirectory, const std::string& jobId);
+
+// O que o utilizador escolheu da última vez, para a janela abrir igual.
+struct Choice {
+	std::string				setGuid;
+	std::set<std::string>	layoutGuids;
+};
+Choice					ReadChoice (const std::filesystem::path& projectDirectory);
+void					WriteChoice (const std::filesystem::path& projectDirectory, const Choice& choice);
+
+// Onde está o GraphicSync.exe, segundo ele próprio (programa.txt). Vazio se não se souber ou já não existir.
+std::filesystem::path	ReadProgramPath (const std::filesystem::path& userDirectory);
 
 }
