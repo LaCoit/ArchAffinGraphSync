@@ -41,7 +41,7 @@ jobs:
         run: |
           pip install --disable-pip-version-check -q ./engine 'pyinstaller>=6.11,<7'
           Set-Content start.py "from graphicsync.app import main`nmain()"
-          pyinstaller --noconfirm --onefile --windowed --name GraphicSync --add-data "extra;extra" --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pikepdf --exclude-module PIL._avif --exclude-module numpy start.py
+          pyinstaller --noconfirm --onefile --windowed --name GraphicSync --add-data "extra;extra" --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pikepdf --collect-data graphicsync --exclude-module PIL._avif --exclude-module numpy start.py
           if ($LASTEXITCODE) { exit 1 }
           Get-Item dist/GraphicSync.exe | Format-List Name, Length
       - name: Abrir o programa e ler um PDF
