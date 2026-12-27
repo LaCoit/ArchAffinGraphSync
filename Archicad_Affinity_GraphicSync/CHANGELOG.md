@@ -96,7 +96,7 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 - Um projeto `.pla` explica agora como o guardar em `.pln`.
 
 ## 0.11.0 — 27-12-2026
-- Todos os projetos vivem em `<utilizador>\GraphicSync`, também os do Add-On: no Affinity autoriza-se essa pasta uma vez, para sempre (ADR-025).
+- Todos os projetos vivem em `<utilizador>\GraphicSync`, também os do Add-On: no Affinity autoriza-se só essa pasta, e não uma por projeto (ADR-025).
 - **Novo projeto...** cria as pastas `PDF` e `Ficheiros Affinity`. Um PDF exportado para `PDF` aparece sozinho. **Abrir pasta** leva à do projeto.
 - O programa avisa quando há versão nova no GitHub e atualiza-se quando se aceita, conferindo o SHA-256 (ADR-026).
 - Avisa se o Add-On instalado no Archicad for de outra versão.
