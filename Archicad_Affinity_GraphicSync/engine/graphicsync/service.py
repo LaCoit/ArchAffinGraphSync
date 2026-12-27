@@ -128,6 +128,9 @@ class Service:
         self._remember(root)
         self._tell(pdf.stem, response)
 
+    def project_name(self, root):
+        return root.name if root.parent == self.hub else root.parent.name
+
     def new_project(self, name):
         """Pastas prontas a usar, dentro da que o Affinity já conhece. Devolve a do projeto."""
         root = free_folder(self.hub, name)
@@ -202,7 +205,7 @@ class Service:
     def _step(self, root):
         for job in pending_jobs(root):
             self.report("A ler a publicação do Archicad...")
-            self._tell(root.parent.name, run_job(job))
+            self._tell(self.project_name(root), run_job(job))
             self.write_catalogue()
         self._collect(root)
         if root not in self.present():

@@ -130,8 +130,9 @@ class Window:
         frame.grid(row=2, sticky="nsew", **pad)
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(0, weight=1)
-        self.table = ttk.Treeview(frame, columns=("state", "pdf"), selectmode="browse")
-        for column, text, width, stretch in (("#0", "Folha", 170, False), ("state", "Estado", 250, False),
+        self.table = ttk.Treeview(frame, columns=("project", "state", "pdf"), selectmode="browse")
+        for column, text, width, stretch in (("#0", "Folha", 170, False), ("project", "Projeto", 140, False),
+                                             ("state", "Estado", 230, False),
                                              ("pdf", "PDF vigiado", 260, True)):
             self.table.heading(column, text=text, anchor="w")
             self.table.column(column, width=width, stretch=stretch)
@@ -175,7 +176,7 @@ class Window:
         while not self.messages.empty():
             self.write(self.messages.get())
         sheets = self.worker.sheets
-        view = [(r["name"], r["state"], str(r["pdf"])) for r in sheets]
+        view = [(str(r["root"]), r["name"], r["state"], str(r["pdf"])) for r in sheets]
         if view != self.shown:
             self.show(sheets, view)
         if self.newer and not self.update_button.winfo_ismapped():
@@ -206,7 +207,7 @@ class Window:
         self.table.delete(*self.table.get_children())
         for row in sheets:
             tag = next((p for p in COLOURS if row["state"].startswith(p)), "PDF não" if row["conflicts"] else "")
-            item = self.table.insert("", "end", text=row["name"], values=(row["state"], row["pdf"]), tags=(tag,))
+            item = self.table.insert("", "end", text=row["name"], values=(self.worker.service.project_name(row["root"]), row["state"], row["pdf"]), tags=(tag,))
             self.rows[item] = row
             if selected and (row["root"], row["name"]) == (selected["root"], selected["name"]):
                 self.table.selection_set(item)

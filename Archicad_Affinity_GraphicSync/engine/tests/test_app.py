@@ -51,8 +51,8 @@ class WindowTests(unittest.TestCase):
             return window.log.get("1.0", "end")
         self.assertTrue(wait(lambda: window.rows), log())
         (item,) = window.table.get_children()
-        self.assertEqual((window.table.item(item)["text"], window.table.item(item)["values"][0]),
-                         ("Planta", "Pronta a colocar no Affinity"))
+        self.assertEqual((window.table.item(item)["text"], *window.table.item(item)["values"][:2]),
+                         ("Planta", home.name, "Pronta a colocar no Affinity"))
         pdf.write_bytes(samples.plan("Sala de jantar"))
         self.assertTrue(wait(lambda: "Execute o Graphic Sync no Affinity" in log()), log())
         window.help()
