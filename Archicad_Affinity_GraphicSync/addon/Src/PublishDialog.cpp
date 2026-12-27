@@ -97,7 +97,7 @@ void PublishDialog::ShowSet ()
 
 void PublishDialog::ShowTick (size_t index)
 {
-	sheetList.SetTabItemText (static_cast<short> (index + 1), TickTab, Text (rows[index].ticked ? "\xE2\x98\x91" : "\xE2\x98\x90"));
+	sheetList.SetTabItemText (static_cast<short> (index + 1), TickTab, Text (rows[index].ticked ? "[x]" : "[  ]"));
 }
 
 

@@ -513,6 +513,17 @@ void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Repo
 		return rows;
 	};
 
+	// Na primeira vez, começa num set que tenha Layouts.
+	if (last.setGuid.empty ()) {
+		GS::UniString ignoredNote;
+		for (size_t i = 0; i < sets.size (); ++i) {
+			if (!readSheets (i, ignoredNote).empty ()) {
+				selected = i;
+				break;
+			}
+		}
+	}
+
 	{
 		PublishDialog dialog (names, selected, readSheets);
 		if (!dialog.Invoke ())
