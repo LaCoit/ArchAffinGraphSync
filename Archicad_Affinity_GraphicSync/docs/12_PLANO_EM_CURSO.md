@@ -12,6 +12,8 @@ Pedido (27-12-2026): menos ficheiros e menos passos. Ordem aprovada pelo utiliza
 | 3 | Atualizações a partir das Releases do GitHub, só quando o utilizador aceita | por fazer |
 | 4 | Estrutura de pastas por projeto (PDF, Affinity...), sem misturar projetos; é o utilizador que guarda o `.af` na pasta Affinity. Resolver também a autorização por projeto no Affinity: o Add-On escreve ao lado do `.pln`, e cada projeto pede uma pasta nova | por fazer |
 
+Testes do utilizador por fazer: `13_TESTES_POR_FAZER.md`.
+
 Enviar um pacote ao utilizador no fim de cada fase.
 
 ## Notas

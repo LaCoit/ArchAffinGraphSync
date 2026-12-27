@@ -1,0 +1,15 @@
+# Testes por fazer no Windows
+
+Para o utilizador, com cópias de projetos. Marcar com a data e a versão.
+
+| # | Fazer | Certo se | Resultado |
+|---|---|---|---|
+| 1 | Abrir `GraphicSync.exe` | a janela abre | |
+| 2 | **Archicad... > Instalar**, com o Archicad fechado | o menu Graphic Sync aparece no Archicad | |
+| 3 | Importar o script novo no Affinity (última vez) e autorizar `<utilizador>\GraphicSync` | duplo clique em Graphic Sync mostra as folhas | |
+| 4 | **Enviar folhas para o Affinity...** com um Publisher Set qualquer | o programa abre sozinho e lista as folhas | |
+| 5 | Colocar uma folha, mexer no Affinity, mudar no Archicad, enviar e atualizar | muda só o que mudou; o trabalho feito no Affinity fica | |
+| 6 | O mesmo com um segundo projeto | não pede outra pasta no Affinity | |
+| 7 | Exportar um PDF para a pasta `PDF` de um projeto | aparece na janela sem o adicionar | |
+| 8 | Folha A0 real | coloca e atualiza | |
+| 9 | Quando houver versão nova: **Atualizar** | o programa fecha e abre na versão nova | |
