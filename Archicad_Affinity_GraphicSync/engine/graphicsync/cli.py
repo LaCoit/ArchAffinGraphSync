@@ -9,6 +9,7 @@ from . import GraphicSyncError, __version__, changes
 from . import plan as planning
 from .exchange import answer_request, import_pdf, pending_jobs, run_job, write_layouts
 from .jobs import accept_ambiguous
+from .service import Pulse
 from .store import Project, read_json, write_atomic
 from .validation import validate
 
@@ -76,14 +77,15 @@ def command_run(args):
     say(f"Graphic Sync {__version__} à espera em {root}\nDeixe esta janela aberta enquanto trabalha. Ctrl+C para sair.")
     problem = None
     try:
-        while True:
-            try:
-                work_once(root)
-            except OSError as exc:  # ficheiro ocupado ou disco desligado: tenta na volta seguinte
-                if str(exc) != problem:
-                    say(f"Erro de ficheiro: {exc}")
-                problem = str(exc)
-            time.sleep(args.interval)
+        with Pulse(lambda: [root]):
+            while True:
+                try:
+                    work_once(root)
+                except OSError as exc:  # ficheiro ocupado ou disco desligado: tenta na volta seguinte
+                    if str(exc) != problem:
+                        say(f"Erro de ficheiro: {exc}")
+                    problem = str(exc)
+                time.sleep(args.interval)
     except KeyboardInterrupt:
         say("Terminado.")
     return None, None, 0

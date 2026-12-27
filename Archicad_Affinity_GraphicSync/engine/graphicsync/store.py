@@ -23,6 +23,7 @@ from .validation import validate
 SCHEMA_VERSION = "0.5"
 STAMP_LENGTH = len("20261224T010203000004Z")
 KEEP_BACKUPS = 30
+REFERENCES = ".refs"  # ao lado de cada plano: as versões de objetos que ele põe no documento
 
 
 def now():
@@ -214,6 +215,8 @@ class Project:
         for instance in self.manifest["instances"]:
             if instance["source_layout_guid"] == guid:
                 needed |= {a["source_hash"] for a in instance.get("applied_objects", [])}
+        for path in (self.internal / "plans").glob(f"*{REFERENCES}"):
+            needed |= set(read_json(path, "as versões do plano").get(guid, []))
         merged = {k: v for k, v in {**self.revisions(guid), **items}.items() if k in needed}
         write_json(self._revisions_path(guid), merged)
         used = {(v.get("fill") or {}).get("image") for v in merged.values()}

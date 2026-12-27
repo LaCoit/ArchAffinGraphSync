@@ -1,0 +1,185 @@
+"""O serviço da janela: PDFs vigiados, uma pasta de trabalho e estado em palavras."""
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from graphicsync import GraphicSyncError
+from graphicsync.service import Pulse, Service
+from graphicsync.exchange import import_pdf
+from graphicsync.sources import Sources
+from graphicsync.store import Project, write_json
+from tests import samples
+from tests.test_sync import FakeDocument
+
+
+class ServiceCase(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.home)
+        patcher = mock.patch("graphicsync.sources.SETTLE_SECONDS", 0.01)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.obra = self.home / "Obra Nova"
+        self.obra.mkdir()
+        self.pdf = self.obra / "Planta.pdf"
+        self.messages, self.document, self.count = [], FakeDocument(), 0
+        self.service = self.start()
+
+    def start(self):
+        return Service(self.home / "GraphicSync", self.messages.append)
+
+    def export(self, text, pdf=None):
+        (pdf or self.pdf).write_bytes(samples.plan(text))
+
+    def catalogue(self):
+        return json.loads((self.home / "GraphicSync" / "folhas.json").read_text(encoding="utf-8"))["projects"]
+
+    @property
+    def root(self):
+        return Path(self.catalogue()[0]["folder"])
+
+    def ask(self, **values):
+        """O que o script do Affinity faz: um pedido e a resposta."""
+        self.count += 1
+        write_json(self.root / "affinity" / "request.json",
+                   {"request_id": str(self.count), "state": self.document.state(), **values})
+        self.service.step()
+        return json.loads((self.root / "affinity" / "reply.json").read_text(encoding="utf-8"))
+
+    def synchronise(self, **values):
+        plan = self.ask(action="plan", **values)["plan"]
+        self.document.apply(plan)
+        self.ask(action="confirm")
+        return plan
+
+    def place(self, text="Cozinha"):
+        self.export(text)
+        self.service.add_pdf(self.pdf)
+        self.synchronise(place=[self.catalogue()[0]["layouts"][0]["guid"]])
+
+    def state(self):
+        return [row["state"] for row in self.service.sheets()]
+
+
+class ServiceTests(ServiceCase):
+    def test_export_again_and_synchronise_is_enough(self):
+        """O caminho que falhava: exportar por cima e sincronizar, sem voltar a entregar o PDF."""
+        self.place("Cozinha")
+        self.assertEqual(self.state(), ["Em dia"])
+        self.export("Sala de jantar")
+        (operation,) = self.synchronise()["instances"][0]["operations"]
+        self.assertEqual(operation["set"], {"text.content": "Sala de jantar"})
+        self.assertEqual(self.state(), ["Em dia"])
+
+    def test_new_export_is_read_in_the_background(self):
+        self.place("Cozinha")
+        self.export("Sala de jantar")
+        self.service.step()
+        self.assertEqual(self.state(), ["Em dia"], "à primeira volta ainda pode estar a ser escrito")
+        self.service.step()
+        self.assertEqual(self.state(), ["Há alterações: atualizar no Affinity"])
+
+    def test_catalogue_has_what_the_script_needs(self):
+        self.export("Cozinha")
+        self.service.add_pdf(self.pdf)
+        (layout,) = self.catalogue()[0]["layouts"]
+        self.assertEqual((layout["name"], layout["width_mm"], layout["height_mm"]), ("Planta", 297.0, 210.0))
+        self.assertEqual(self.root.parent, self.home / "GraphicSync")
+        self.assertEqual(self.state(), ["Pronta a colocar no Affinity"])
+        other = self.obra / "Corte.pdf"
+        self.export("Corte", other)
+        self.service.add_pdf(other)
+        self.assertEqual([len(p["layouts"]) for p in self.catalogue()], [2], "a mesma pasta é o mesmo projeto")
+
+    def test_half_written_pdf_is_retried_when_it_is_complete(self):
+        self.place("Cozinha")
+        self.pdf.write_bytes(samples.plan("Sala")[:300])
+        plan = self.ask(action="plan")["plan"]
+        self.assertEqual(plan["instances"], [])
+        self.assertIn("foi usada a versão anterior", plan["warnings"][0])
+        self.assertIn("Erro no PDF", self.state()[0])
+        self.assertIn("foi usada a versão anterior", self.ask(action="plan")["plan"]["warnings"][0])
+        self.export("Sala")
+        self.assertEqual(len(self.synchronise()["instances"]), 1)
+        self.assertEqual(self.state(), ["Em dia"])
+
+    def test_missing_pdf_and_replacement(self):
+        self.place("Cozinha")
+        self.pdf.unlink()
+        self.assertEqual(self.state(), ["PDF não encontrado"])
+        self.assertIn("já não está", self.ask(action="plan")["plan"]["warnings"][0])
+        other = self.obra / "Planta rev B.pdf"
+        self.export("Sala", other)
+        self.service.replace_pdf(self.root, "Planta", other)
+        self.assertEqual(len(self.synchronise()["instances"][0]["operations"]), 1)
+        self.assertEqual(len(self.catalogue()[0]["layouts"]), 1, "continua a ser a mesma folha")
+
+    def decide(self, keep):
+        self.place("Cozinha")
+        text = next(o["source_object_id"] for o in Project(self.root).load().manifest["objects"]
+                    if o["object_type"] == "text")
+        self.document.object(next(iter(self.document.instances)), text)["changed"]["text.content"] = "Meu"
+        self.export("Sala")
+        self.assertEqual(len(self.ask(action="plan")["plan"]["conflicts"]), 1)
+        self.assertEqual(self.state(), ["1 conflito(s) por decidir"])
+        (conflict,) = self.service.sheets()[0]["conflicts"]
+        self.assertEqual((conflict["name"], conflict["what"]), ('Texto "Sala"', ["o texto"]))
+        self.service.resolve(conflict, keep)
+        plan = self.synchronise()
+        self.assertEqual((plan["conflicts"], self.state()), ([], ["Em dia"]))
+        return plan["instances"][0]["operations"][0]["set"]
+
+    def test_conflict_keeps_the_local_version(self):
+        self.assertEqual(self.decide("local"), {})
+
+    def test_conflict_takes_the_archicad_version(self):
+        self.assertEqual(self.decide("source"), {"text.content": "Sala"})
+
+    def test_forgotten_sheet_stays_out_after_restart(self):
+        self.place()
+        self.service.forget(self.root, "Planta")
+        self.service = self.start()
+        self.assertEqual((self.state(), self.catalogue()[0]["layouts"]), ([], []))
+        self.service.add_pdf(self.pdf)
+        self.assertEqual(self.state(), ["Em dia"])
+
+    def test_project_made_with_the_old_version_is_watched(self):
+        self.export("Cozinha")
+        old = self.obra / "GraphicSync"
+        import_pdf(old, self.pdf)
+        (old / ".graphicsync" / "sources.json").unlink()
+        self.service.add_pdf(self.pdf)
+        self.assertEqual(self.root, old, "o documento já colocado continua ligado")
+        (old / ".graphicsync" / "sources.json").unlink()
+        self.service = self.start()
+        self.assertEqual([r["path"] for r in Sources(old).watched()], [str(self.pdf)])
+
+    def test_project_folder_of_the_addon(self):
+        folder = self.home / "Outra" / "GraphicSync"
+        (folder / ".staging").mkdir(parents=True)
+        self.service.add(folder)
+        self.assertEqual((self.root, self.state()), (folder, []))
+        with self.assertRaises(GraphicSyncError):
+            self.service.add(self.obra)
+
+    def test_wrong_files_are_explained(self):
+        with self.assertRaises(GraphicSyncError):
+            self.service.add_pdf(self.obra / "Planta.dwg")
+        self.pdf.write_bytes(b"lixo")
+        with self.assertRaises(GraphicSyncError):
+            self.service.add_pdf(self.pdf)
+        self.assertEqual(self.catalogue(), [])
+
+    def test_pulse_says_the_engine_is_alive(self):
+        self.place()
+        beat = self.root / "affinity" / "motor.json"
+        with Pulse(self.service.present):
+            self.assertGreater(json.loads(beat.read_text())["time_ms"], 1_700_000_000_000)
+        self.assertFalse(beat.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,7 +2,7 @@
 
 // Graphic Sync para o Affinity (SDK 3.3.4). Instalação e uso: README.md nesta pasta.
 //
-// Lê o documento, pede um plano ao motor (`graphicsync run`), mostra-o, aplica-o e confirma.
+// Lê o documento, pede um plano ao motor (a janela Graphic Sync), mostra-o, aplica-o e confirma.
 // Só toca em objetos com a marca deste projeto; nunca decide nada: quem decide é o motor.
 // Formatos trocados: ../specs/affinity-exchange.md
 
@@ -11,7 +11,7 @@ const { Colour } = require('/colours.js');
 const { AddChildNodesCommandBuilder, CompoundCommandBuilder, DocumentCommand, NodeChildType, NodeMoveType } = require('/commands.js');
 const { BlendMode } = require('/common.js');
 const { Dialog, DialogResult } = require('/dialog.js');
-const { Document } = require('/document.js');
+const { Document, NewDocumentOptions } = require('/document.js');
 const { BitmapFill, FillDescriptor, RasterExtendType, RasterResamplerType } = require('/fills.js');
 const { Font, FontFamily } = require('/fonts.js');
 const { File, FileSystemApi } = require('/fs.js');
@@ -25,12 +25,14 @@ const { FontWidth, GlyphAttDoubleType, StoryDelta } = require('/storydelta.js');
 const { ParagraphAttDoubleType, ParagraphLeadingType } = require('/storydelta.js');
 const { WindingOrder } = require('affinity:geometry');
 const { Timer } = require('/timers.js');
+const { UnitType } = require('/units.js');
 
 const TAG_INSTANCE = 'graphicsync.instance';
 const TAG_OBJECT = 'graphicsync.object';
 const TAG_PENDING = 'graphicsync.pending'; // só existe enquanto uma sincronização está a meio
 const EXCHANGE_VERSION = '1';
-const REPLY_TIMEOUT_MS = 90000;
+const ENGINE_START_MS = 6000; // o motor dá sinal de vida de 2 em 2 segundos
+const ENGINE_LOST_MS = 30000;
 const MIN_LINE_MM = 0.02; // o PDF usa 0 para "o mais fino possível"; no Affinity 0 é invisível
 
 // --- cálculo puro (testado em Node) ----------------------------------------------------
@@ -628,11 +630,28 @@ function writeJson(path, value) {
     }
 }
 
-/** Entrega um pedido ao motor e espera pela resposta com o mesmo ID. */
+/** Hora do último sinal de vida do motor, ou 0. */
+function lastBeat(project) {
+    const path = join(project, 'affinity\\motor.json');
+    for (let attempt = 0; attempt < 5 && FileSystemApi.exists(path); attempt++) {
+        try {
+            return readJson(path).time_ms;
+        } catch {
+            Timer.sleep(50); // apanhado a meio da escrita
+        }
+    }
+    return 0;
+}
+
+/**
+ * Entrega um pedido ao motor e espera pela resposta com o mesmo ID. Uma folha grande pode demorar minutos:
+ * espera-se enquanto o motor der sinal de vida, e desiste-se depressa se ele não estiver aberto.
+ */
 function ask(project, request) {
     const id = randomId().slice(5), reply = join(project, 'affinity\\reply.json');
     writeJson(join(project, 'affinity\\request.json'), { request_id: id, ...request });
-    for (const start = Date.now(); Date.now() - start < REPLY_TIMEOUT_MS; Timer.sleep(200)) {
+    let beat = lastBeat(project), limit = Date.now() + ENGINE_START_MS;
+    for (; Date.now() < limit; Timer.sleep(200)) {
         let answer = null;
         try {
             if (FileSystemApi.exists(reply))
@@ -642,8 +661,13 @@ function ask(project, request) {
         }
         if (answer?.request_id === id)
             return answer;
+        const now = lastBeat(project);
+        if (now && now !== beat) {
+            beat = now;
+            limit = Date.now() + ENGINE_LOST_MS;
+        }
     }
-    throw new Error('o motor não respondeu. Confirme que a janela do Graphic Sync (iniciar.bat) está aberta com a pasta deste projeto e tente de novo');
+    throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
 }
 
 function askOk(project, request) {
@@ -663,23 +687,55 @@ function reachable(path) {
     try {
         return FileSystemApi.exists(path);
     } catch {
-        return false;
+        throw new Error(`o Affinity ainda não tem acesso à pasta\n${path.replace(/[\\/][^\\/]*$/, '')}\n\n`
+            + 'Adicione-a em Configurações > Scripts > Acesso ao sistema de arquivos (só uma vez) e execute outra vez');
     }
 }
 
-function findProject(containers) {
-    for (const { tag } of containers)
-        if (tag.project && reachable(join(tag.project, 'graphicsync.manifest.json')))
-            return tag.project;
-    Application.alert('Escolha o ficheiro graphicsync.manifest.json do projeto (pasta GraphicSync, ao lado do .pln).', 'Graphic Sync');
+/** Pasta de trabalho do motor: <utilizador>\GraphicSync, mesmo que a Área de Trabalho esteja no OneDrive. */
+function hubFolder(desktop) {
+    const home = /^[a-z]:\\[^\\]+\\[^\\]+/i.exec(desktop);
+    return home ? join(home[0], 'GraphicSync') : null;
+}
+
+function chooseProject() {
+    if (!Application.confirm('Não encontrei nenhuma folha. Abra o programa Graphic Sync, adicione o PDF e execute outra vez.\n\n'
+        + 'Se já tem um projeto noutra pasta, carregue em OK para o escolher (graphicsync.manifest.json).', 'Graphic Sync'))
+        return null;
     const path = Application.chooseFile();
     if (!path)
         return null;
     if (!/[\\/]graphicsync\.manifest\.json$/i.test(path))
         throw new Error('esse ficheiro não é um graphicsync.manifest.json');
-    if (!reachable(path))
-        throw new Error('o Affinity não tem acesso a essa pasta. Junte-a em Configurações > Scripts e tente de novo');
+    reachable(path);
     return path.replace(/[\\/][^\\/]*$/, '');
+}
+
+/** Folhas que se podem colocar, cada uma com o seu projeto. null se o utilizador desistir. */
+function availableSheets() {
+    const hub = hubFolder(Application.userDesktopPath), path = hub && join(hub, 'folhas.json');
+    const sheets = path && reachable(path)
+        ? readJson(path).projects.flatMap(p => p.layouts.map(l => ({ ...l, project: p.folder }))) : [];
+    if (sheets.length)
+        return sheets;
+    const project = chooseProject();
+    return project && sheetsOf(project);
+}
+
+const sheetsOf = project => {
+    const path = join(project, 'affinity\\layouts.json');
+    return reachable(path) ? readJson(path).layouts.map(l => ({ ...l, project })) : [];
+};
+
+/** Projeto a que o documento já está ligado, ou null. */
+function linkedProject(containers) {
+    const folders = [...new Set(containers.map(c => c.tag.project).filter(Boolean))];
+    if (!folders.length)
+        return null;
+    const found = folders.find(folder => reachable(join(folder, 'graphicsync.manifest.json')));
+    if (!found)
+        throw new Error(`a pasta deste projeto já não existe:\n${folders[0]}`);
+    return found;
 }
 
 function describePlan(plan) {
@@ -693,8 +749,8 @@ function describePlan(plan) {
         if (items.length)
             lines.push('', title, ...items.slice(0, 10).map(i => `• ${i}`), ...(items.length > 10 ? [`… e mais ${items.length - 10}`] : []));
     };
-    section(`${plan.conflicts.length} conflito(s), que ficam como estão:`,
-        plan.conflicts.map(c => `${c.instance_name}: ${c.property} de ${c.object_id}`));
+    section(`${plan.conflicts.length} conflito(s). Ficam como estão até decidir na janela Graphic Sync:`,
+        plan.conflicts.map(c => `${c.object_name}: ${c.property_name ? `mudou ${c.property_name}` : 'foi apagado no Archicad'}`));
     section('Avisos:', plan.warnings);
     return lines;
 }
@@ -718,22 +774,34 @@ function requestPlan(doc, project, place, action = 'plan') {
     }
 }
 
-function synchronise(doc, project, place) {
-    const plan = requestPlan(doc, project, place)?.plan;
-    if (!plan)
-        return null;
-    const summary = describePlan(plan);
-    if (!plan.instances.length)
-        return ['Não há nada para atualizar.', ...summary];
-    if (!Application.confirm([...summary, '', 'Aplicar?'].join('\n'), 'Graphic Sync'))
-        return null;
+/** Aplica um plano já aceite pelo utilizador e regista-o no motor. Devolve o que lhe dizer. */
+function carryOut(doc, project, plan) {
     const warnings = applyPlan(doc, plan, project);
     try {
         askOk(project, { action: 'confirm', state: readState(doc) });
     } catch (error) {
-        warnings.push(`O documento foi atualizado, mas o motor não o registou (${error.message}). Fica registado na próxima sincronização.`);
+        warnings.push(`O documento foi atualizado, mas o motor não o registou (${error.message}). Fica registado na próxima vez.`);
     }
     return ['Feito. Guarde o documento.', ...warnings];
+}
+
+function newDocument(sheet) {
+    const options = NewDocumentOptions.createDefault();
+    options.dpi = 300;
+    options.units = UnitType.Millimetre;
+    options.width = sheet.width_mm;
+    options.height = sheet.height_mm;
+    options.marginsEnabled = false;
+    return Document.create(options);
+}
+
+function place(doc, sheet) {
+    if (Date.now() - lastBeat(sheet.project) > ENGINE_LOST_MS) // antes de criar um documento que ficaria vazio
+        throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
+    const target = doc ?? newDocument(sheet), plan = requestPlan(target, sheet.project, [sheet.guid])?.plan;
+    if (!plan)
+        return null;
+    return [...carryOut(target, sheet.project, plan), ...plan.warnings];
 }
 
 /** Abre, em separadores próprios, a folha com as alterações marcadas. O documento não muda. */
@@ -744,50 +812,82 @@ function showChanges(doc, project) {
     for (const { file } of answer.previews)
         Document.load(join(project, file.replace(/\//g, '\\')));
     return [...(answer.previews.length
-        ? ['O documento não foi alterado. Veja as imagens que se abriram, volte a este documento e escolha "Sincronizar".', '',
+        ? ['O documento não foi alterado. Veja as imagens que se abriram, volte a este documento e execute outra vez.', '',
             ...answer.previews.map(p => `${p.name}: ${p.summary}`)]
         : ['Não há nada para atualizar.']), ...answer.warnings];
 }
 
-function chooseAction(layouts) {
-    const actions = [
-        { label: 'Sincronizar este documento', run: (doc, project) => synchronise(doc, project, []) },
-        { label: 'Ver o que vai mudar (imagem)', run: showChanges },
-        ...layouts.map(l => ({ label: `Colocar: ${l.id ? `${l.id} ` : ''}${l.name}`, run: (doc, project) => synchronise(doc, project, [l.guid]) })),
-        { label: 'Registar cópia (da seleção)', run: doc => {
+const sheetName = sheet => `${sheet.id ? `${sheet.id} ` : ''}${sheet.name}`;
+
+/** Uma janela com texto e listas de escolha. Devolve os índices escolhidos, ou null se for cancelada. */
+function choose(lines, choices) {
+    const dialog = Dialog.create('Graphic Sync'), group = dialog.addColumn().addGroup('');
+    dialog.initialWidth = 520; // os nomes das folhas não cabem na largura normal
+    for (const line of lines)
+        group.addStaticText('', line).isFullWidth = true;
+    const combos = choices.map(({ label, options }) => {
+        const combo = group.addComboBox(label, options, 0);
+        combo.isFullWidth = true;
+        return combo;
+    });
+    return dialog.runModal().equals(DialogResult.Ok) ? combos.map(c => c.selectedIndex) : null;
+}
+
+/** Documento sem nada do Graphic Sync: escolher a folha e colocá-la. */
+function firstPlacement(doc) {
+    const sheets = availableSheets();
+    if (!sheets)
+        return null;
+    if (!sheets.length)
+        throw new Error('esse projeto ainda não tem folhas. Adicione o PDF no programa Graphic Sync');
+    const choices = [{ label: 'Folha:', options: sheets.map(sheetName) }];
+    if (doc)
+        choices.push({ label: 'Onde:', options: ['Num documento novo, do tamanho da folha', 'Neste documento'] });
+    const chosen = choose([], choices);
+    return chosen && place(chosen[1] === 1 ? doc : null, sheets[chosen[0]]);
+}
+
+/** Documento já ligado: vê logo o que mudou e propõe atualizar. */
+function update(doc, project) {
+    const plan = requestPlan(doc, project, [])?.plan;
+    if (!plan)
+        return null;
+    const changes = plan.instances.length > 0, actions = [];
+    if (changes)
+        actions.push({ label: 'Atualizar', run: () => carryOut(doc, project, plan) });
+    if (changes || plan.conflicts.length)
+        actions.push({ label: 'Ver primeiro o que muda (imagem)', run: () => showChanges(doc, project) });
+    if (!actions.length)
+        actions.push({ label: 'Fechar', run: () => null });
+    for (const sheet of sheetsOf(project))
+        actions.push({ label: `Colocar também: ${sheetName(sheet)}`, run: () => place(doc, sheet) });
+    const ids = findContainers(doc).map(c => c.tag.id);
+    if (new Set(ids).size < ids.length)
+        actions.push({ label: 'Registar cópia (da seleção)', run: () => {
             const containers = selectedContainers(doc);
             if (!containers.length)
                 throw new Error('selecione primeiro a cópia, no painel Camadas');
-            return [`${registerCopies(doc, containers)} cópia(s) registada(s). Já podem ser sincronizadas em separado.`];
-        } },
-    ];
-    const dialog = Dialog.create('Graphic Sync');
-    dialog.initialWidth = 520; // os nomes dos Layouts não cabem na largura normal
-    const combo = dialog.addColumn().addGroup('').addComboBox('Ação:', actions.map(a => a.label), 0);
-    combo.isFullWidth = true;
-    return dialog.runModal().equals(DialogResult.Ok) ? actions[combo.selectedIndex] : null;
+            return [`${registerCopies(doc, containers)} cópia(s) registada(s). Já podem ser atualizadas em separado.`];
+        } });
+    const chosen = choose([...(changes ? [] : ['Está tudo em dia.']), ...describePlan(plan).filter(Boolean)],
+        [{ label: 'Ação:', options: actions.map(a => a.label) }]);
+    return chosen && actions[chosen[0]].run();
 }
+
+const sentence = text => `${text[0].toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
 
 function main() {
     try {
         const doc = Document.current;
-        if (!doc)
-            throw new Error('abra primeiro um documento');
-        if (!doc.path)
-            throw new Error('guarde primeiro o documento');
-        if (/[\\/]affinity[\\/]preview[\\/]/i.test(doc.path))
+        if (doc && /[\\/]affinity[\\/]preview[\\/]/i.test(doc.path || ''))
             throw new Error('esta é a imagem das alterações; volte ao separador do seu documento e tente de novo');
-        const project = findProject(findContainers(doc));
-        if (!project)
-            return;
-        const catalogue = join(project, 'affinity\\layouts.json');
-        const action = chooseAction(FileSystemApi.exists(catalogue) ? readJson(catalogue).layouts : []);
-        const lines = action?.run(doc, project);
+        const project = doc && linkedProject(findContainers(doc));
+        const lines = project ? update(doc, project) : firstPlacement(doc);
         if (lines)
             Application.alert(lines.join('\n'), 'Graphic Sync');
     } catch (error) {
         console.error(error.stack || String(error));
-        Application.alert(`Nada foi alterado no documento.\n\n${error.message || error}`, 'Graphic Sync');
+        Application.alert(`Nada foi alterado no documento.\n\n${sentence(error.message || String(error))}`, 'Graphic Sync');
     }
 }
 
@@ -796,4 +896,4 @@ if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
     module.exports = { main, applyPlan, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-        multiply, orderMoves, readState, registerCopies, same };
+        hubFolder, multiply, newDocument, orderMoves, readState, registerCopies, same };

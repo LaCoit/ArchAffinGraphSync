@@ -8,7 +8,7 @@ import uuid
 
 from . import GraphicSyncError
 from .jobs import needs_fallback
-from .store import discard, now, read_json, write_json
+from .store import REFERENCES, discard, now, read_json, write_json
 
 EXCHANGE_VERSION = "1"
 KEEP_PLANS = 50
@@ -23,6 +23,19 @@ OVERRIDE_TYPES = {
     "text.content": "text", "fill": "fill", "stroke": "stroke", "font": "text", "geometry": "geometry",
     "transform": "transform", "visibility": "visibility", "opacity": "visibility",
 }
+
+
+def describe_object(item):
+    content = (item or {}).get("source_properties")
+    if content is None:
+        return "Objeto"
+    if content["type"] == "text":
+        return f"Texto \"{' '.join(content['text'].split())[:60]}\""
+    return "Imagem" if (content.get("fill") or {}).get("image") else "Desenho"
+
+
+PROPERTY_NAMES = {"text.content": "o texto", "fill": "a cor", "stroke": "o traço", "font": "a letra",
+                  "geometry": "a forma"}
 
 
 def source_properties(item):
@@ -70,13 +83,17 @@ def find_document(project, state, document_path=None, change=None):
     change: None, "moved" (mesmo documento noutro sítio) ou "copied" (cópia, já com instâncias próprias).
     """
     persistent = state["document"]["persistent_uuid"]
-    path = state["document"].get("path") or document_path
-    if not path:
-        raise GraphicSyncError("document_unsaved", "Guarde primeiro o documento Affinity.")
+    path = state["document"].get("path") or document_path or None
     rows = [d for d in project.manifest["destination_documents"] if d["affinity_persistent_uuid"] == persistent]
     for row in rows:
-        if same_path(row["document_path"] or "", path):
+        if same_path(row["document_path"] or "", path or ""):
             return row
+    for row in rows:
+        if row["document_path"] is None:  # criado pelo script e guardado depois
+            row["document_path"] = path
+            return row
+    if rows and not path:
+        raise GraphicSyncError("document_unsaved", "Guarde primeiro o documento Affinity.")
     if rows and change == "moved":
         if len(rows) > 1:
             known = {i["destination_instance_id"]: i["destination_document_id"] for i in project.manifest["instances"]}
@@ -141,9 +158,14 @@ def make_plan(project, state, document_path=None, place=(), change=None):
         plan["instances"].append(plan_new_instance(project, guid, warn))
     project.save()
     write_json(plan_path(project, sync_id), plan)
+    # Se a confirmação se perder, o documento fica com estas versões: a base delas não se pode apagar.
+    write_json(plan_path(project, sync_id).with_suffix(REFERENCES), {
+        entry["source_layout_guid"]: sorted({o["hash"] for o in entry["operations"] if "hash" in o})
+        for entry in plan["instances"]})
     plans = sorted(plan_path(project, "x").parent.glob("sync-*.json"), key=lambda p: p.stat().st_mtime_ns)
     for old in plans[:-KEEP_PLANS]:
         discard(old)
+        discard(old.with_suffix(REFERENCES))
     return plan
 
 
@@ -241,8 +263,8 @@ def plan_instance(project, instance, scanned, plan):
         warn(f"O Layout de '{name}' já não existe na origem; o conteúdo foi mantido.")
         return None
 
-    revisions = project.revisions(guid)
     present = {o["source_object_id"]: o for o in scanned["objects"]}
+    revisions = known_revisions(project, guid, {o["applied_hash"] for o in scanned["objects"]})
     deleted = set(instance["deleted_object_ids"])
     overrides = {}
     for row in project.overrides(instance_id):
@@ -271,7 +293,7 @@ def plan_instance(project, instance, scanned, plan):
         if object_id in present:
             previous = object_id
 
-    alive = {o["source_object_id"] for o in live}
+    alive, by_id = {o["source_object_id"] for o in live}, {o["source_object_id"]: o for o in source}
     for object_id in present:
         if object_id in alive or object_id in blocked:
             continue
@@ -281,7 +303,7 @@ def plan_instance(project, instance, scanned, plan):
             for row in local:
                 row["override_status"] = "orphaned"
         if local and not dropped:
-            plan["conflicts"].append(conflict(instance, object_id, "removed", None, None))
+            plan["conflicts"].append(conflict(instance, by_id.get(object_id, {"source_object_id": object_id}), "removed", None, None))
             instance["instance_state"] = "conflict"
         else:
             operations.append({"op": "delete", "object_id": object_id})
@@ -302,10 +324,27 @@ def plan_instance(project, instance, scanned, plan):
     }
 
 
-def conflict(instance, object_id, name, source_value, local_value):
+def known_revisions(project, guid, needed):
+    """Conteúdo de cada versão que o documento mostra.
+
+    Até à 0.8.0, perder a confirmação de uma colocação apagava-as, e esses objetos nunca mais se
+    atualizavam. Os planos antigos ainda trazem o conteúdo do que foi criado.
+    """
+    revisions = project.revisions(guid)
+    if needed <= revisions.keys():
+        return revisions
+    for path in (project.internal / "plans").glob("sync-*.json"):
+        for entry in read_json(path, "o plano")["instances"]:
+            if entry["source_layout_guid"] == guid:
+                revisions.update({o["hash"]: o["source"] for o in entry["operations"]
+                                  if o["op"] == "create" and o["hash"] in needed})
+    return revisions
+
+
+def conflict(instance, item, name, source_value, local_value):
     return {"destination_instance_id": instance["destination_instance_id"],
-            "instance_name": instance["instance_name"], "object_id": object_id,
-            "property": name, "source_value": source_value, "local_value": local_value}
+            "instance_name": instance["instance_name"], "object_id": item["source_object_id"],
+            "object_name": describe_object(item), "property_name": PROPERTY_NAMES.get(name), "property": name, "source_value": source_value, "local_value": local_value}
 
 
 def plan_update(plan, instance, item, scanned, revisions, overrides):
@@ -334,7 +373,7 @@ def plan_update(plan, instance, item, scanned, revisions, overrides):
             row["override_status"] = "active"
         else:
             row["override_status"] = "conflict"
-            clashes.append(conflict(instance, item["source_object_id"], row["property"],
+            clashes.append(conflict(instance, item, row["property"],
                                     content[name], row["local_value"]))
     if clashes:
         plan["conflicts"] += clashes

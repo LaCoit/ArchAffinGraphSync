@@ -12,8 +12,9 @@ from pathlib import Path
 
 from . import GraphicSyncError, changes
 from .jobs import PROTOCOL, process_job
-from .pdf_scene import read_scene
+from .pdf_scene import page_size
 from .plan import confirm_plan, make_plan
+from .sources import Sources, layout_guid, refresh, signature
 from .store import Project, backup_path, discard, read_json, safe_name, stamped, write_atomic, write_json
 
 KEEP_DOCUMENT_BACKUPS = 10
@@ -22,8 +23,13 @@ FAILED = "job.failed.json"
 
 def write_layouts(project):
     write_json(project.root / "affinity" / "layouts.json", {"layouts": [
-        {"guid": layout["source_layout_guid"], "id": layout["source_layout_id"], "name": layout["source_layout_name"]}
-        for layout in project.manifest["layouts"] if layout["status"] not in ("removed", "orphaned")]})
+        layout_card(layout) for layout in project.manifest["layouts"] if layout["status"] not in ("removed", "orphaned")]})
+
+
+def layout_card(layout):
+    """O que o script precisa de saber para propor um Layout e criar o documento com o tamanho dele."""
+    return {"guid": layout["source_layout_guid"], "id": layout["source_layout_id"], "name": layout["source_layout_name"],
+            "width_mm": layout["page_width_mm"], "height_mm": layout["page_height_mm"]}
 
 
 def pending_jobs(root):
@@ -58,36 +64,56 @@ def import_pdf(root, pdf, name=None, layout_id=""):
     Sem Add-On não há GUID do Archicad. A identidade é o nome, escolhido pelo utilizador, e só dentro
     deste projeto; mudar o nome cria outro Layout.
     """
-    root, pdf = Path(root).resolve(), Path(pdf)
-    name = name or pdf.stem
+    root, pdf = Path(root).resolve(), Path(pdf).resolve()
+    name, seen = name or pdf.stem, signature(pdf)
     try:
         data = pdf.read_bytes()
     except OSError as exc:
         raise GraphicSyncError("file_unreadable", f"Não foi possível ler {pdf}: {exc}") from exc
-    page = read_scene(data)["page"]
+    try:
+        response = import_data(root, data, name, layout_id)
+    except GraphicSyncError as exc:
+        if Project(root).manifest_path.exists():
+            busy = exc.code == "project_busy"  # por ler: quem tem o projeto aberto trata dele a seguir
+            Sources(root).record(name, pdf, None if busy else seen, error=None if busy else exc.message)
+        raise
+    error = "; ".join(e["message"] for e in response["errors"]) or None
+    if Project(root).manifest_path.exists():
+        Sources(root).record(name, pdf, seen, None if error else data, error)
+    return response
+
+
+def import_data(root, data, name, layout_id):
+    width, height = page_size(data)
     project = Project(root)
     if project.manifest_path.exists():
         project_id = project.load().manifest["project_id"]
     else:
         project_id = str(uuid.uuid4())
-    guid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"graphicsync:{project_id}:{name}")).upper()
     job_id = str(uuid.uuid4())
     staging = root / ".staging" / job_id
     staging.mkdir(parents=True)
-    (staging / "layout.pdf").write_bytes(data)
-    write_json(staging / "job.json", {
-        "protocol_version": PROTOCOL, "command": "process_published_layouts", "job_id": job_id,
-        "project_id": project_id, "archicad_version": "30", "project_directory": str(root),
-        "staging_directory": str(staging), "published_layouts": [{
-            "source_layout_guid": guid, "source_layout_name": name, "source_layout_id": layout_id,
-            "output_file": "layout.pdf", "page_width_mm": page["width_mm"], "page_height_mm": page["height_mm"]}]})
-    return run_job(staging / "job.json")
+    try:
+        (staging / "layout.pdf").write_bytes(data)
+        write_json(staging / "job.json", {
+            "protocol_version": PROTOCOL, "command": "process_published_layouts", "job_id": job_id,
+            "project_id": project_id, "archicad_version": "30", "project_directory": str(root),
+            "staging_directory": str(staging), "published_layouts": [{
+                "source_layout_guid": layout_guid(project_id, name), "source_layout_name": name,
+                "source_layout_id": layout_id, "output_file": "layout.pdf",
+                "page_width_mm": width, "page_height_mm": height}]})
+        return run_job(staging / "job.json")
+    finally:
+        # O original continua onde o utilizador o pôs: repetir é ler outra vez, não há nada a guardar aqui.
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def backup_document(project, path):
     """Cópia do ficheiro Affinity tal como está guardado. Devolve um aviso, ou None."""
-    source = Path(path) if path else None
-    if source is None or not source.is_file():
+    if not path:
+        return "o documento ainda não foi guardado; não há cópia de segurança"
+    source = Path(path)
+    if not source.is_file():
         return "não foi possível fazer cópia de segurança do documento Affinity"
     folder = project.internal / "backups" / "affinity"
     folder.mkdir(parents=True, exist_ok=True)
@@ -146,8 +172,9 @@ def handle_request(root, request):
         plan = make_plan(project, state, place=place, change=request.get("document_change"))
         if request["action"] == "preview":
             return {"previews": write_previews(project, plan), "warnings": plan["warnings"]}
-        if plan["instances"]:
-            problem = backup_document(project, state["document"].get("path"))
+        path, updates = state["document"].get("path"), any(e["action"] == "update" for e in plan["instances"])
+        if plan["instances"] and (path or updates):  # um documento acabado de criar ainda não tem o que copiar
+            problem = backup_document(project, path)
             if problem:
                 plan["warnings"].append(problem)
         return {"plan": plan}
@@ -173,7 +200,10 @@ def answer_request(root):
         except GraphicSyncError:
             pass
     try:
+        # O PDF pode ter sido exportado há um segundo: quem sincroniza quer sempre o mais recente.
+        warnings = refresh(root, import_pdf)[1] if request.get("action") in ("plan", "preview") else []
         reply = handle_request(root, request)
+        reply.get("plan", reply).setdefault("warnings", []).extend(warnings)
     except GraphicSyncError as exc:
         reply = {"error": {"code": exc.code, "message": exc.message}}
     except Exception as exc:  # sem resposta, o script ficava parado até ao limite de tempo

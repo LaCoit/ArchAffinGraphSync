@@ -1,0 +1,310 @@
+"""Janela do Graphic Sync: adicionar PDFs, ver o estado de cada folha e decidir conflitos.
+
+O trabalho corre noutra linha de execução (`Worker`); a janela só mostra e entrega pedidos.
+"""
+import contextlib
+import os
+import queue
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from . import GraphicSyncError, __version__
+from .service import Pulse, Service, default_hub
+from .store import discard, read_json, write_json
+
+COLOURS = {"Em dia": "#1b7f3b", "Há alterações": "#b25a00", "Pronta": "#1f5fa8", "PDF não": "#b3261e",
+           "Erro": "#b3261e"}
+HELP = """1.  No Affinity, abra Configurações > Scripts.
+2.  Ligue "Ativar scripts do Affinity".
+3.  Em "Acesso ao sistema de arquivos", adicione esta pasta (só uma vez):
+
+      {hub}
+
+4.  Em Janela > Scripts > Biblioteca de scripts, na linha da categoria Padrão, use o ícone de lista à direita > Importar script... e escolha GraphicSync.afscript.
+
+Para usar: botão direito em Graphic Sync > Executar script."""
+
+
+class Worker(threading.Thread):
+    """Uma só linha de execução mexe nos projetos. Deixa em `sheets` uma fotografia para a janela."""
+
+    def __init__(self, service, messages):
+        super().__init__(daemon=True)
+        self.service, self.messages = service, messages
+        self.tasks, self.sheets, self.busy, self.stopped = queue.Queue(), [], False, threading.Event()
+
+    def do(self, function, *args):
+        self.tasks.put((function, args))
+
+    def run(self):
+        with Pulse(lambda: list(self.service.roots)):
+            while not self.stopped.is_set():
+                try:
+                    function, args = self.tasks.get(timeout=0.5)
+                except queue.Empty:
+                    function, args = self.service.step, ()
+                self.busy = True
+                try:
+                    function(*args)
+                    self.sheets = self.service.sheets()
+                except (GraphicSyncError, OSError) as exc:
+                    self.messages.put(str(getattr(exc, "message", exc)))
+                except Exception as exc:  # um erro inesperado não pode fechar o motor sem se ver
+                    traceback.print_exc()
+                    self.messages.put(f"Erro inesperado ({type(exc).__name__}): {exc}")
+                self.busy = False
+
+
+class OnlyOne:
+    """Um motor de cada vez. Abrir outra vez, ou largar um PDF no atalho, entrega o pedido ao que já está aberto."""
+
+    def __init__(self, hub):
+        self.hub, self.inbox = hub, hub / ".abrir"
+        self.inbox.mkdir(parents=True, exist_ok=True)
+        self.file = open(hub / ".aberto", "a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.file.seek(0)
+                msvcrt.locking(self.file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.first = True
+        except OSError:
+            self.first = False
+
+    def send(self, paths):
+        write_json(self.inbox / f"{time.time_ns()}.json", {"paths": paths})
+
+    def receive(self):
+        """Lista de PDFs por cada vez que alguém voltou a abrir o programa."""
+        received = []
+        for path in sorted(self.inbox.glob("*.json")):
+            with contextlib.suppress(GraphicSyncError):
+                received.append(read_json(path, "o pedido")["paths"])
+            discard(path)
+        return received
+
+
+class Window:
+    def __init__(self, hub, paths):
+        import tkinter as tk
+        from tkinter import ttk
+        self.tk, self.ttk, self.hub = tk, ttk, hub
+        self.root = root = tk.Tk()
+        root.title(f"Graphic Sync {__version__}")
+        root.minsize(720, 460)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.columnconfigure(0, weight=1)
+        root.rowconfigure(2, weight=3)
+        root.rowconfigure(4, weight=1)
+        style = ttk.Style()
+        style.configure("Treeview", rowheight=int(root.tk.call("font", "metrics", "TkDefaultFont", "-linespace") * 1.6))
+        pad = {"padx": 14}
+
+        self.status = tk.StringVar(value="A abrir...")
+        ttk.Label(root, textvariable=self.status, font=("Segoe UI", 12, "bold")).grid(sticky="w", pady=(14, 8), **pad)
+
+        bar = ttk.Frame(root)
+        bar.grid(row=1, sticky="ew", pady=(0, 8), **pad)
+        self.buttons = {}
+        for key, text, command in (("add", "Adicionar PDF...", self.add), ("replace", "Trocar PDF...", self.replace),
+                                   ("forget", "Retirar da lista", self.forget),
+                                   ("conflicts", "Decidir conflitos...", self.conflicts)):
+            self.buttons[key] = ttk.Button(bar, text=text, command=command)
+            self.buttons[key].pack(side="left", padx=(0, 6))
+        ttk.Button(bar, text="Preparar o Affinity...", command=self.help).pack(side="right")
+
+        frame = ttk.Frame(root)
+        frame.grid(row=2, sticky="nsew", **pad)
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(0, weight=1)
+        self.table = ttk.Treeview(frame, columns=("state", "pdf"), selectmode="browse")
+        for column, text, width, stretch in (("#0", "Folha", 170, False), ("state", "Estado", 250, False),
+                                             ("pdf", "PDF vigiado", 260, True)):
+            self.table.heading(column, text=text, anchor="w")
+            self.table.column(column, width=width, stretch=stretch)
+        self.table.grid(sticky="nsew")
+        scroll = ttk.Scrollbar(frame, command=self.table.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.table.configure(yscrollcommand=scroll.set)
+        for prefix, colour in COLOURS.items():
+            self.table.tag_configure(prefix, foreground=colour)
+        self.table.bind("<<TreeviewSelect>>", lambda _: self.enable())
+        self.empty = ttk.Label(frame, text="Adicione o PDF de um Layout.\nDepois basta exportá-lo por cima: é lido sozinho.",
+                               justify="center", background="white")
+
+        ttk.Label(root, text="Atividade").grid(row=3, sticky="w", pady=(10, 2), **pad)
+        self.log = tk.Text(root, height=7, state="disabled", wrap="word", relief="solid", borderwidth=1,
+                           font=("Segoe UI", 9))
+        self.log.grid(row=4, sticky="nsew", pady=(0, 14), **pad)
+
+        self.messages, self.rows, self.shown = queue.Queue(), {}, None
+        self.worker = Worker(Service(hub, self.messages.put), self.messages)
+        self.worker.start()
+        for path in paths:
+            self.worker.do(self.worker.service.add, path)
+        if not self.worker.service.roots and not paths:
+            self.root.after(400, self.help)
+
+    # --- atualização -----------------------------------------------------------------
+
+    def refresh(self, only_one):
+        for paths in only_one.receive():
+            for path in paths:
+                self.worker.do(self.worker.service.add, path)
+            self.root.deiconify()
+            self.root.lift()
+        while not self.messages.empty():
+            self.write(self.messages.get())
+        sheets = self.worker.sheets
+        view = [(r["name"], r["state"], str(r["pdf"])) for r in sheets]
+        if view != self.shown:
+            self.show(sheets, view)
+        slow = self.slow()
+        if not self.worker.is_alive():
+            self.status.set("O motor parou. Feche e volte a abrir.")
+        elif slow or self.worker.tasks.qsize():
+            self.status.set("A trabalhar...")
+        else:
+            waiting = sum(r["state"].startswith("Há alterações") for r in sheets)
+            self.status.set(f"{waiting} folha(s) para atualizar no Affinity" if waiting else "Ligado. A vigiar os PDFs.")
+        self.root.after(300, self.refresh, only_one)
+
+    def slow(self):
+        """Só mostra "A trabalhar" se durar: as voltas normais demoram milissegundos."""
+        self.streak = getattr(self, "streak", 0) + 1 if self.worker.busy else 0
+        return self.streak > 2
+
+    def show(self, sheets, view):
+        selected = self.selected()
+        self.shown, self.rows = view, {}
+        self.table.delete(*self.table.get_children())
+        for row in sheets:
+            tag = next((p for p in COLOURS if row["state"].startswith(p)), "PDF não" if row["conflicts"] else "")
+            item = self.table.insert("", "end", text=row["name"], values=(row["state"], row["pdf"]), tags=(tag,))
+            self.rows[item] = row
+            if selected and (row["root"], row["name"]) == (selected["root"], selected["name"]):
+                self.table.selection_set(item)
+        if len(sheets) == 1:
+            self.table.selection_set(self.table.get_children()[0])
+        if sheets:
+            self.empty.place_forget()
+        else:
+            self.empty.place(relx=0.5, rely=0.5, anchor="center")
+        self.enable()
+
+    def selected(self):
+        return self.rows.get(next(iter(self.table.selection()), None)) if getattr(self, "rows", None) else None
+
+    def enable(self):
+        row = self.selected()
+        for key, on in (("replace", row and row["watched"]), ("forget", row and row["watched"]),
+                        ("conflicts", any(r["conflicts"] for r in self.rows.values()))):
+            self.buttons[key].state(["!disabled" if on else "disabled"])
+
+    def write(self, text):
+        self.log.configure(state="normal")
+        self.log.insert("end", f"{time.strftime('%H:%M')}  {text}\n")
+        self.log.delete("1.0", f"end-{300}l")
+        self.log.configure(state="disabled")
+        self.log.see("end")
+
+    # --- botões ------------------------------------------------------------------------
+
+    def choose(self, multiple):
+        from tkinter import filedialog
+        ask = filedialog.askopenfilenames if multiple else filedialog.askopenfilename
+        return ask(parent=self.root, title="PDF do Layout (uma página)", filetypes=[("PDF", "*.pdf")])
+
+    def add(self):
+        for path in self.choose(True) or ():
+            self.worker.do(self.worker.service.add, path)
+
+    def replace(self):
+        row = self.selected()
+        path = row and self.choose(False)
+        if path:
+            self.worker.do(self.worker.service.replace_pdf, row["root"], row["name"], path)
+
+    def forget(self):
+        from tkinter import messagebox
+        row = self.selected()
+        if row and messagebox.askokcancel("Graphic Sync", f"Deixar de vigiar \"{row['name']}\"?\n\n"
+                                          "O PDF e o documento Affinity não são apagados.", parent=self.root):
+            self.worker.do(self.worker.service.forget, row["root"], row["name"])
+
+    def dialog(self, title):
+        window = self.tk.Toplevel(self.root, padx=16, pady=14)
+        window.title(title)
+        window.transient(self.root)
+        window.geometry(f"+{self.root.winfo_rootx() + 40}+{self.root.winfo_rooty() + 40}")
+        return window
+
+    def help(self):
+        window = self.dialog("Preparar o Affinity (uma vez)")
+        self.ttk.Label(window, text=HELP.format(hub=self.hub), wraplength=560, justify="left").pack(anchor="w")
+        row = self.ttk.Frame(window)
+        row.pack(fill="x", pady=(14, 0))
+
+        def copy():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(str(self.hub))
+            button.configure(text="Copiado")
+        button = self.ttk.Button(row, text="Copiar o caminho da pasta", command=copy)
+        button.pack(side="left")
+        self.ttk.Button(row, text="Fechar", command=window.destroy).pack(side="right")
+
+    def conflicts(self):
+        window = self.dialog("Decidir conflitos")
+        self.ttk.Label(window, wraplength=600, justify="left", text="Estes objetos foram alterados por si no Affinity "
+                       "e também no Archicad. Até decidir, ficam como estão.").pack(anchor="w", pady=(0, 10))
+        found = [(r["name"], c) for r in self.rows.values() for c in r["conflicts"]]
+        for sheet, conflict in found[:12]:
+            line = self.ttk.Frame(window)
+            line.pack(fill="x", pady=3)
+            detail = ("foi apagado no Archicad" if conflict["removed"] else "mudou " + ", ".join(conflict["what"]))
+            self.ttk.Label(line, text=f"{sheet}: {conflict['name']}\n{detail}", wraplength=330,
+                           justify="left").pack(side="left")
+            choices = (("source", "Apagar também"),) if conflict["removed"] else (
+                ("source", "Usar o do Archicad"), ("local", "Manter o meu"))
+            for keep, text in choices:
+                self.ttk.Button(line, text=text, command=lambda k=keep, c=conflict, w=line: (
+                    self.worker.do(self.worker.service.resolve, c, k), w.destroy())).pack(side="right", padx=(6, 0))
+        if len(found) > 12:
+            self.ttk.Label(window, text=f"… e mais {len(found) - 12}. Aparecem depois de decidir estes.").pack(anchor="w")
+        self.ttk.Button(window, text="Fechar", command=window.destroy).pack(anchor="e", pady=(12, 0))
+
+    def close(self):
+        """Acaba o que estiver a ser escrito antes de sair."""
+        self.root.withdraw()
+        self.worker.stopped.set()
+        self.worker.join(timeout=60)
+        self.root.destroy()
+
+
+def main(arguments=None):
+    paths = sys.argv[1:] if arguments is None else arguments
+    hub = default_hub()
+    hub.mkdir(parents=True, exist_ok=True)
+    if sys.stderr is None:  # pythonw não tem consola: os erros inesperados ficam num ficheiro
+        sys.stdout = sys.stderr = open(hub / "erros.txt", "a", encoding="utf-8", buffering=1)
+    only_one = OnlyOne(hub)
+    if not only_one.first:
+        only_one.send(paths)
+        return
+    if os.name == "nt":
+        with contextlib.suppress(Exception):  # letras nítidas em ecrãs de alta densidade
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    window = Window(hub, paths)
+    window.refresh(only_one)
+    window.root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

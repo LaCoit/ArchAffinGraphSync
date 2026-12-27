@@ -233,9 +233,15 @@ class PlanTests(SyncCase):
         self.assertEqual(self.document.ids(instance), [o["source_object_id"] for o in self.project.objects(LAYOUT)])
         self.assertEqual(self.make()["instances"], [])
 
-    def test_unsaved_document_is_refused(self):
-        self.publish(samples.plan())
+    def test_document_created_by_the_script_is_saved_later(self):
         self.document.path = None
+        self.place()
+        self.assertEqual(self.make()["instances"], [])
+        self.document.path = "C:\\Obra\\nova.af"
+        self.assertEqual(self.make()["instances"], [])
+        (row,) = self.project.manifest["destination_documents"]
+        self.assertEqual(row["document_path"], "C:\\Obra\\nova.af")
+        self.document.path = None  # o mesmo documento não pode voltar a não ter ficheiro
         self.assertCode("document_unsaved", planning.make_plan, self.project, self.document.state())
 
     def test_update_touches_only_what_changed(self):
@@ -317,6 +323,8 @@ class PlanTests(SyncCase):
 
         self.publish(samples.graphics(samples.WALL))
         self.sync()
+        for old in (self.root / ".graphicsync" / "plans").iterdir():
+            old.unlink()  # os planos antigos ainda permitem anular no Affinity; saem ao fim de 50
         self.publish(samples.graphics(samples.DOOR))
         self.assertEqual(list(folder.glob("*.png")), [])
 
@@ -510,7 +518,8 @@ class ExchangeTests(SyncCase):
         run_job(path)
         self.assertFalse(path.parent.exists())
         layouts = json.loads((self.root / "affinity" / "layouts.json").read_text(encoding="utf-8"))["layouts"]
-        self.assertEqual(layouts, [{"guid": LAYOUT, "id": "A.01", "name": "Planta"}])
+        self.assertEqual(layouts, [{"guid": LAYOUT, "id": "A.01", "name": "Planta",
+                                    "width_mm": 297.0, "height_mm": 210.0}])
         plan = self.request(action="plan", place=[LAYOUT])["plan"]
         self.document.apply(plan)
         reply = self.request("r2", action="confirm")
@@ -563,8 +572,24 @@ class ExchangeTests(SyncCase):
         self.assertEqual(self.request("a", action="apagar")["error"]["code"], "request_invalid")
         self.assertEqual(self.request("b", action="plan", place="x")["error"]["code"], "request_invalid")
         self.assertEqual(self.request("c", action="plan", place=["nada"])["error"]["code"], "layout_unknown")
-        self.document.path = None
-        self.assertEqual(self.request("d", action="plan")["error"]["code"], "document_unsaved")
+
+    def test_lost_confirmation_does_not_block_later_updates(self):
+        """Até à 0.8.0 estes objetos ficavam para sempre sem atualizar."""
+        self.publish(samples.plan("Cozinha"))
+        self.document.apply(self.request(action="plan", place=[LAYOUT])["plan"])  # confirmação perdida
+        self.publish(samples.plan("Sala"))
+        plans = self.root / ".graphicsync" / "plans"
+        revisions = next((self.root / ".graphicsync" / "objects").glob("*.json"))
+        for case in ("0.9", "projeto feito na 0.8.0"):
+            with self.subTest(case):
+                plan = self.request(case, action="plan")["plan"]
+                (operation,) = plan["instances"][0]["operations"]
+                self.assertEqual((operation["op"], operation["set"]), ("update", {"text.content": "Sala"}))
+            for path in plans.glob("*.refs"):
+                path.unlink()
+            current = {o["source_hash"] for o in self.project.objects(LAYOUT)}
+            kept = {k: v for k, v in json.loads(revisions.read_text(encoding="utf-8")).items() if k in current}
+            write_json(revisions, kept)
 
     def test_backup_names_never_repeat(self):
         folder = self.root / "copias"

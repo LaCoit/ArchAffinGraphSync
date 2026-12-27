@@ -431,6 +431,16 @@ def read_scene(data, merge=True):
     return scene
 
 
+def page_size(data):
+    """Largura e altura da folha em mm, sem ler o conteúdo."""
+    document = open_pdf(data)
+    try:
+        _, width, height = page_matrix(document[0])
+        return num(width), num(height)
+    finally:
+        document.close()
+
+
 def object_hash(item):
     """Hash do conteúdo de um objeto, sem a posição na ordem de pintura."""
     return digest({k: v for k, v in item.items() if k != "z"})
