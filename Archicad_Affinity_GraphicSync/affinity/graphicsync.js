@@ -782,7 +782,8 @@ function carryOut(doc, project, plan) {
     } catch (error) {
         warnings.push(`O documento foi atualizado, mas o motor não o registou (${error.message}). Fica registado na próxima vez.`);
     }
-    return ['Feito. Guarde o documento.', ...warnings];
+    const folder = join(project, 'Ficheiros Affinity');
+    return [doc.path || !FileSystemApi.exists(folder) ? 'Feito. Guarde o documento.' : `Feito. Guarde o documento, por exemplo em\n${folder}`, ...warnings];
 }
 
 function newDocument(sheet) {
@@ -820,6 +821,12 @@ function showChanges(doc, project) {
 
 const sheetName = sheet => `${sheet.id ? `${sheet.id} ` : ''}${sheet.name}`;
 
+/** Com vários projetos, cada folha diz de qual é. */
+function sheetNames(sheets) {
+    const several = new Set(sheets.map(s => s.project)).size > 1;
+    return sheets.map(s => (several ? `${s.project.split(/[\\/]/).pop()}: ` : '') + sheetName(s));
+}
+
 /** Uma janela com texto e listas de escolha. Devolve os índices escolhidos, ou null se for cancelada. */
 function choose(lines, choices) {
     const dialog = Dialog.create('Graphic Sync'), group = dialog.addColumn().addGroup('');
@@ -841,7 +848,7 @@ function firstPlacement(doc) {
         return null;
     if (!sheets.length)
         throw new Error('esse projeto ainda não tem folhas. Adicione o PDF no programa Graphic Sync');
-    const choices = [{ label: 'Folha:', options: sheets.map(sheetName) }];
+    const choices = [{ label: 'Folha:', options: sheetNames(sheets) }];
     if (doc)
         choices.push({ label: 'Onde:', options: ['Num documento novo, do tamanho da folha', 'Neste documento'] });
     const chosen = choose([], choices);
@@ -897,4 +904,4 @@ if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
     module.exports = { main, applyPlan, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-        hubFolder, multiply, newDocument, orderMoves, readState, registerCopies, same };
+        hubFolder, multiply, newDocument, orderMoves, readState, registerCopies, same, sheetNames };
