@@ -9,8 +9,8 @@ Pedido (27-12-2026): menos ficheiros e menos passos. Ordem aprovada pelo utiliza
 | 0 | Testar no Affinity se um script pequeno pode carregar o código atual da pasta `<utilizador>/GraphicSync` (acaba com apagar e importar de novo) | feito: `require(caminho)` funciona e não guarda cache; `eval` e `Function` são bloqueados (TESTED, Affinity 3.3.4 em Wine) |
 | 1 | `GraphicSync.exe` único, sem instalador, com o script e o Add-On dentro; botões para guardar o script e instalar o Add-On | feito na 0.10.0 (instalar pelo botão só foi testado com um Archicad simulado) |
 | 2 | Painel no Archicad: escolher qualquer Publisher Set existente (o nome fixo travou o utilizador no primeiro uso) e as folhas, com caixas de seleção; ligar o motor se estiver fechado; explicar que um `.pla` tem de ser guardado como `.pln` | feito na 0.10.0 e testado no Archicad 30 em Wine |
-| 3 | Atualizações a partir das Releases do GitHub, só quando o utilizador aceita | escrita (`update.py`); falta CI verde e publicar a Release `v0.11.0` |
-| 4 | Estrutura de pastas por projeto (PDF, Affinity...), sem misturar projetos; é o utilizador que guarda o `.af` na pasta Affinity. Resolver também a autorização por projeto no Affinity: o Add-On escreve ao lado do `.pln`, e cada projeto pede uma pasta nova | escrita (tudo em `<utilizador>/GraphicSync`); falta testar no Archicad |
+| 3 | Atualizações a partir das Releases do GitHub, só quando o utilizador aceita | feita (0.11.0); atualização provada no Windows do GitHub |
+| 4 | Estrutura de pastas por projeto (PDF, Affinity...), sem misturar projetos; é o utilizador que guarda o `.af` na pasta Affinity. Resolver também a autorização por projeto no Affinity: o Add-On escreve ao lado do `.pln`, e cada projeto pede uma pasta nova | feita (0.11.0); provada no Archicad e no Affinity em Wine |
 
 Testes do utilizador por fazer: `13_TESTES_POR_FAZER.md`.
 

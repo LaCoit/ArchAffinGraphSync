@@ -13,3 +13,7 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão.
 | 7 | Exportar um PDF para a pasta `PDF` de um projeto | aparece na janela sem o adicionar | |
 | 8 | Folha A0 real | coloca e atualiza | |
 | 9 | Quando houver versão nova: **Atualizar** | o programa fecha e abre na versão nova | |
+| 10 | Fechar e abrir o Affinity depois de autorizar a pasta | a pasta continua em Configurações > Scripts e o script não a volta a pedir | |
+| 11 | Com dois projetos, duplo clique em Graphic Sync no Affinity | cada folha da lista diz de que projeto é | |
+
+O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.
