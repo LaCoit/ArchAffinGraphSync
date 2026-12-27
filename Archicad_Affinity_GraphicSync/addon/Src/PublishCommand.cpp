@@ -506,12 +506,20 @@ void PublishAll (const fs::path& plnFile, const fs::path& projectDirectory, Repo
 		throw;
 	}
 
-	std::string result = "Job criado em:\n" + PathToUtf8 (jobDirectory / "job.json") + "\n";
+	std::string result = "Agora, no Affinity, execute o script Graphic Sync.\nO programa Graphic Sync tem de estar aberto.\n";
+	try {
+		wchar_t user[MAX_PATH] = {};
+		const DWORD length = GetEnvironmentVariableW (L"USERPROFILE", user, MAX_PATH);
+		AnnounceProject (length > 0 && length < MAX_PATH ? fs::path (user) : fs::path (), projectDirectory, job.jobId);
+	} catch (const std::exception& e) {
+		// A publicação está feita; só falta o programa saber dela.
+		report.Add (std::string ("aviso ao programa falhou: ") + e.what ());
+		result = "No programa Graphic Sync, largue esta pasta em cima de Graphic Sync.bat:\n" + PathToUtf8 (projectDirectory) + "\n";
+	}
 	if (!failed.empty ())
 		result += "\nNÃO foram publicados:\n" + BulletList (failed, 5);
 	if (!drawingWarnings.empty ())
 		result += "\nPublicados com avisos de Drawings:\n" + BulletList (drawingWarnings, 5);
-	result += "\nO motor não é iniciado automaticamente.";
 	report.Add ("job.json escrito com " + std::to_string (job.publishedLayouts.size ()) + " Layout(s)");
 	ShowMessage (failed.empty () && drawingWarnings.empty () ? DG_INFORMATION : DG_WARNING,
 				 std::to_string (job.publishedLayouts.size ()) + " de " + std::to_string (layouts.size ()) + " Layout(s) publicado(s)", result);
@@ -598,8 +606,8 @@ void ShowHelp ()
 	ShowMessage (DG_INFORMATION, "Como usar",
 				 std::string ("1. No Publisher, crie um set chamado \"") + PublisherSetName + "\", junte os Layouts e escolha o formato PDF.\n"
 				 "2. Guarde o projeto e escolha Publicar Layouts.\n"
-				 "3. Inicie o motor (iniciar.bat) com a pasta GraphicSync, criada ao lado do .pln.\n"
-				 "4. No Affinity, corra o script graphicsync.\n\n"
+				 "3. Deixe aberto o programa Graphic Sync: recebe sozinho o que publicar.\n"
+				 "4. No Affinity, execute o script Graphic Sync.\n\n"
 				 "Instruções: https://github.com/LaCoit/ArchAffinGraphSync"
 				 + (IsDemo () ? "\n\nO Archicad está em modo DEMO: identifica os Layouts, mas não deixa gravar PDFs." : ""));
 }

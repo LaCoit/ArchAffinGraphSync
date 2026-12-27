@@ -50,4 +50,8 @@ std::string				AdoptSinglePdf (const std::filesystem::path& jobDirectory, const 
 // Escreve num ficheiro temporário ao lado e só depois muda o nome.
 void					WriteFileAtomically (const std::filesystem::path& file, const std::string& content);
 
+// Recado para o programa Graphic Sync, que o lê logo ou quando abrir: há um projeto com publicações por tratar.
+// userDirectory é a pasta do utilizador; o programa trabalha em <userDirectory>/GraphicSync.
+void					AnnounceProject (const std::filesystem::path& userDirectory, const std::filesystem::path& projectDirectory, const std::string& jobId);
+
 }

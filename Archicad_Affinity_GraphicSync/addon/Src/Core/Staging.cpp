@@ -206,4 +206,14 @@ void WriteFileAtomically (const fs::path& file, const std::string& content)
 	}
 }
 
+
+void AnnounceProject (const fs::path& userDirectory, const fs::path& projectDirectory, const std::string& jobId)
+{
+	if (!userDirectory.is_absolute ())
+		throw std::runtime_error ("A pasta do utilizador não é conhecida.");
+	const fs::path inbox = userDirectory / "GraphicSync" / ".abrir";
+	fs::create_directories (inbox);
+	WriteFileAtomically (inbox / (jobId + ".json"), "{\"paths\": [\"" + EscapeJson (PathToUtf8 (projectDirectory)) + "\"]}\n");
+}
+
 }

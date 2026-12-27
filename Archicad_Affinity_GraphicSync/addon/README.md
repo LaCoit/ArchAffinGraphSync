@@ -18,7 +18,7 @@ Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Publicar La
 3. Mostra a lista e pede confirmação.
 4. Atualiza os Drawings que o Archicad não dê como atuais. Num projeto acabado de abrir são quase todos, e pode demorar minutos. Se algum não atualizar, avisa e pergunta se deve continuar.
 5. Publica um Layout de cada vez, numa pasta só dele, e exige exatamente um PDF completo. À primeira falha pergunta se deve continuar.
-6. Escreve `GraphicSync/.staging/<job_id>/job.json` e mostra o caminho. Não inicia o motor.
+6. Escreve `GraphicSync/.staging/<job_id>/job.json` e deixa um recado em `<utilizador>/GraphicSync/.abrir`. O programa Graphic Sync trata-o logo, ou quando for aberto.
 
 A pasta `GraphicSync` fica ao lado do `.pln`. O Add-On não guarda o `.pln`; atualizar Drawings pode deixá-lo com alterações por guardar.
 

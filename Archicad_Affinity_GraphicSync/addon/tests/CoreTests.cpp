@@ -205,6 +205,12 @@ static void TestFiles (const fs::path& root)
 	CHECK (!fs::exists (job / "job.json.tmp"));
 	CHECK (Throws ([&] { WriteFileAtomically (job / "nao-existe" / "job.json", "1"); }));
 
+	// Recado para o programa: um ficheiro por job, com o caminho do projeto.
+	AnnounceProject (root / "utilizador", project, GuidA);
+	CHECK (ReadAll (root / "utilizador" / "GraphicSync" / ".abrir" / (std::string (GuidA) + ".json"))
+		   == "{\"paths\": [\"" + EscapeJson (PathToUtf8 (project)) + "\"]}\n");
+	CHECK (Throws ([&] { AnnounceProject ("", project, GuidA); }));
+
 	// Limpeza: só a pasta do job.
 	RemoveJobDirectory (project, "..");
 	CHECK (fs::exists (job));

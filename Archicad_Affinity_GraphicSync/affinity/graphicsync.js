@@ -796,6 +796,7 @@ function newDocument(sheet) {
 }
 
 function place(doc, sheet) {
+    reachable(join(sheet.project, 'graphicsync.manifest.json')); // um projeto do Add-On fica ao lado do .pln
     if (Date.now() - lastBeat(sheet.project) > ENGINE_LOST_MS) // antes de criar um documento que ficaria vazio
         throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
     const target = doc ?? newDocument(sheet), plan = requestPlan(target, sheet.project, [sheet.guid])?.plan;
