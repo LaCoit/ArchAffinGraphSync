@@ -85,5 +85,5 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 - Corrigido: em folhas grandes o script desistia ao fim de 90 segundos. Agora espera enquanto o motor der sinal de vida.
 - A leitura de um PDF adicionado à mão demora quase metade do tempo.
 - Pacote para Windows com tudo incluído: `tools/build_windows.sh`.
-- Add-On compilado com IDs registados na Graphisoft.
+- Add-On compilado com IDs registados na Graphisoft: publica no Archicad 30 com licença educacional, e avisa o programa Graphic Sync, que lê a publicação sozinho.
 - Reinstalar o `GraphicSync.afscript`: o script mudou.

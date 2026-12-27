@@ -1,6 +1,6 @@
 #!/bin/bash
 # Monta o pacote para Windows, com Python, janela e bibliotecas incluídos: não há nada para instalar.
-#   tools/build_windows.sh PASTA_DE_TRABALHO
+#   tools/build_windows.sh PASTA_DE_TRABALHO [GraphicSync.apx]
 # Precisa de curl, unzip, 7z, zip, wine (só para abrir o .msi oficial do Tk) e pip.
 set -euo pipefail
 PYTHON=3.13.17
@@ -39,4 +39,5 @@ find "$OUT" -name __pycache__ -prune -exec rm -rf {} +
 cp "$HERE/affinity/GraphicSync.afscript" "$OUT/"
 cp "$HERE/tools/windows/"* "$OUT/"
 sed -i 's/\r*$/\r/' "$OUT"/*.bat
+[ $# -lt 2 ] || install -Dm644 "$2" "$OUT/AddOn-Archicad30/GraphicSync.apx"
 echo "$OUT"

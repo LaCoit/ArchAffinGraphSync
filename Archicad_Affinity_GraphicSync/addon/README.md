@@ -2,7 +2,7 @@
 
 Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Publicar Layouts...** publica cada Layout num PDF e escreve o `job.json` para o motor (`specs/job-contract.md` v0.4).
 
-**Estado: testado no Archicad 30.0.0 INT em modo DEMO (Linux/Wine), até ao momento de gravar o PDF.** Gravar precisa de IDs registados. Usar primeiro numa cópia do projeto.
+**Estado: com IDs registados, publicou 22 de 22 Layouts no Archicad 30.0.0 INT com licença educacional (Linux/Wine).** Falta confirmar em Windows. Usar primeiro numa cópia do projeto.
 
 | Opção | O que faz |
 |---|---|
@@ -44,16 +44,17 @@ Ou seja, o modo DEMO deve servir para ver se o Add-On carrega e se identifica os
 2. No GitHub, em *Settings → Secrets and variables → Actions → Variables*, criar `ARCHICAD_DEVELOPER_ID` e `ARCHICAD_LOCAL_ID` com os números recebidos. **A chave de autorização não deve ir para o GitHub.**
 3. Em *Actions → Add-On Archicad 30*, carregar em *Run workflow*. O artefacto passa a chamar-se `...-REGISTADO-apx`.
 
-TESTED no Archicad 30 (24-12-2026):
+TESTED no Archicad 30:
 
-- **Licença educacional: recusa os IDs `1/1`.** O Add-On aparece com um triângulo no Add-On Manager e o menu não surge.
-- **Modo DEMO: carrega**, identifica os Layouts e atualiza os Drawings. Ao gravar: "cannot be used with this Archicad License".
+- **Licença educacional, IDs registados (27-12-2026): carrega e grava os PDFs.**
+- **Licença educacional, IDs `1/1`: recusa.** O Add-On aparece com um triângulo no Add-On Manager e o menu não surge.
+- **Modo DEMO, IDs `1/1`: carrega**, identifica os Layouts e atualiza os Drawings. Ao gravar: "cannot be used with this Archicad License".
 
 ## Obter e instalar (Windows)
 
-1. No GitHub, abrir *Actions → Add-On Archicad 30*, escolher a última execução verde e descarregar o artefacto `GraphicSync-Archicad30-DEMO-apx` (é preciso ter sessão iniciada).
+1. No GitHub, abrir *Actions → Add-On Archicad 30*, escolher a última execução verde e descarregar o artefacto `GraphicSync-Archicad30-REGISTADO-apx` (é preciso ter sessão iniciada).
 2. Extrair o `GraphicSync.apx` para uma pasta fixa, por exemplo `C:\GraphicSync`.
-3. No Archicad 30, abrir o Gestor de Add-Ons (*Add-On Manager*) e adicionar o `GraphicSync.apx`.
+3. No Archicad 30, abrir o Gestor de Add-Ons (*Add-On Manager*) e adicionar o `GraphicSync.apx`. Em alternativa, com o Archicad fechado, copiá-lo para `Add-Ons\Local`, na pasta do Archicad (TESTED em Wine).
 
 Para abrir em modo DEMO: `Archicad.exe -DEMO`.
 
@@ -95,8 +96,8 @@ FACT = escrito no DevKit 30.3000 ou na documentação oficial. TESTED = executad
 | O `db` de um item do Publisher, e o do item indicado por `sourceGuid`, apontam para o Layout | TESTED (22 Layouts, as duas vias iguais) | O Add-On recusa se discordarem |
 | Esse GUID mantém-se ao guardar e reabrir | TESTED (22 Layouts) | Passo 5 |
 | Esse GUID mantém-se ao mudar o nome do Layout | HYPOTHESIS | Passo 4 |
-| `Publish` recebe o `rootGuid` do set e os GUIDs dos itens do Publisher | HYPOTHESIS forte | Exemplo `Navigator_Test` do DevKit; o cabeçalho só diz "publish only these items" |
-| `Publish` só termina depois de o PDF estar escrito | HYPOTHESIS | Se não, o Add-On acusa PDF em falta ou incompleto |
+| `Publish` recebe o `rootGuid` do set e os GUIDs dos itens do Publisher | TESTED (22 Layouts) | Exemplo `Navigator_Test` do DevKit; o cabeçalho só diz "publish only these items" |
+| `Publish` só termina depois de o PDF estar escrito | TESTED (22 Layouts) | Se não, o Add-On acusa PDF em falta ou incompleto |
 | Tamanho do Layout em mm (`API_LayoutInfo.sizeX/sizeY`) | FACT | `APIdefs_Environment.h` |
 | Estado do Drawing: 1 atualizado, 0 modificado, -1 outro | FACT | `ACAPI_Database.h` |
 | Ao abrir o projeto, o estado pode vir -1 e passa a 1 depois de atualizar | TESTED (43 de 44 Drawings) | Registo da execução |
@@ -104,7 +105,7 @@ FACT = escrito no DevKit 30.3000 ou na documentação oficial. TESTED = executad
 | `ACAPI_Drawing_Update_Drawings` funciona num Layout que não está aberto na janela | TESTED | O estado é verificado de novo depois de atualizar |
 | `mimeType` permite saber se o item está em PDF | HYPOTHESIS | Só é usado para avisar |
 | Carrega e mostra o menu no Archicad 30 | TESTED (modo DEMO, Wine) | |
-| Grava os PDFs e o `job.json` no Archicad 30 | **por testar** | Exige IDs registados |
+| Grava os PDFs e o `job.json` no Archicad 30 | TESTED (22 Layouts, licença educacional, Wine) | IDs registados |
 
 ## Compilar
 
