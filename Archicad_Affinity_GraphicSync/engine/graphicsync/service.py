@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import GraphicSyncError
+from . import bundle
 from . import plan as planning
 from .exchange import answer_request, import_pdf, layout_card, pending_jobs, run_job, write_layouts
 from .jobs import accept_ambiguous
@@ -82,6 +83,8 @@ class Service:
         self.last_seen, self.problems, self.cache = {}, {}, {}
         for root in self.present():
             Sources(root).adopt()
+        with contextlib.suppress(OSError):  # aberto pelo Affinity: fica para a próxima vez
+            bundle.deliver(bundle.CODE, self.hub)
         self.write_catalogue()
 
     def present(self):

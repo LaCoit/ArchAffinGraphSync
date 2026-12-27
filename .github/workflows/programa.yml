@@ -1,0 +1,71 @@
+name: Programa Windows
+
+# GraphicSync.exe: um só ficheiro, com o motor, a janela, o script do Affinity e o Add-On mais recente.
+on:
+  push:
+    paths:
+      - 'Archicad_Affinity_GraphicSync/engine/**'
+      - 'Archicad_Affinity_GraphicSync/affinity/**'
+      - 'Archicad_Affinity_GraphicSync/tools/windows/**'
+      - '.github/workflows/programa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  exe:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Archicad_Affinity_GraphicSync
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Juntar o que vai dentro
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $run = gh run list -w addon.yml -s success -L 1 --json databaseId -q '.[0].databaseId'
+          gh run download $run -n GraphicSync-Archicad30-REGISTADO-apx -D _addon
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory extra | Out-Null
+          Copy-Item _addon/GraphicSync.apx, affinity/GraphicSync.afscript, affinity/graphicsync.js, tools/windows/COMECAR-AQUI.html extra/
+      - name: Compilar
+        run: |
+          pip install --disable-pip-version-check -q ./engine 'pyinstaller>=6.11,<7'
+          Set-Content start.py "from graphicsync.app import main`nmain()"
+          pyinstaller --noconfirm --onefile --windowed --name GraphicSync --add-data "extra;extra" --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pikepdf --exclude-module PIL._avif --exclude-module numpy start.py
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Item dist/GraphicSync.exe | Format-List Name, Length
+      - name: Abrir o programa e ler um PDF
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $hub = "$env:USERPROFILE\GraphicSync"
+          $obra = New-Item -ItemType Directory "$env:RUNNER_TEMP\Obra com espaços"
+          Push-Location engine
+          python -c "import sys; from pathlib import Path; from tests import samples; Path(sys.argv[1], 'Planta piso 1.pdf').write_bytes(samples.plan())" "$obra"
+          Pop-Location
+          Start-Process dist/GraphicSync.exe -ArgumentList "`"$obra\Planta piso 1.pdf`""
+          foreach ($i in 1..40) { Start-Sleep 1; if ((Test-Path "$hub\folhas.json") -and (Select-String -Quiet 'Planta piso 1' "$hub\folhas.json")) { break } }
+          Get-Content "$hub\erros.txt"
+          if (-not (Select-String -Quiet 'Planta piso 1' "$hub\folhas.json")) { throw 'a folha não apareceu' }
+          if ((Get-FileHash "$hub\graphicsync.js").Hash -ne (Get-FileHash affinity/graphicsync.js).Hash) { throw 'script do Affinity diferente' }
+          Stop-Process -Name GraphicSync -Force
+      - name: Instalar o Add-On num Archicad fingido
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $addons = New-Item -ItemType Directory -Force "$env:ProgramFiles\Graphisoft\Archicad 30\Add-Ons"
+          Start-Process dist/GraphicSync.exe -ArgumentList '--instalar-addon' -Wait
+          if ((Get-FileHash "$addons\Local\GraphicSync.apx").Hash -ne (Get-FileHash extra/GraphicSync.apx).Hash) { throw 'o Add-On não foi instalado' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GraphicSync-exe
+          path: Archicad_Affinity_GraphicSync/dist/GraphicSync.exe
+          if-no-files-found: error

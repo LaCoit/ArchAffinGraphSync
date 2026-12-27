@@ -11,7 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import GraphicSyncError, __version__
+from . import GraphicSyncError, __version__, bundle
 from .service import Pulse, Service, default_hub
 from .store import discard, read_json, write_json
 
@@ -23,9 +23,11 @@ HELP = """1.  No Affinity, abra Configurações > Scripts.
 
       {hub}
 
-4.  Em Janela > Scripts > Biblioteca de scripts, na linha da categoria Padrão, use o ícone de lista à direita > Importar script... e escolha GraphicSync.afscript.
+4.  Em Janela > Scripts > Biblioteca de scripts, na linha da categoria Padrão, use o ícone de lista à direita > Importar script... e escolha GraphicSync.afscript, que está nessa mesma pasta.
 
-Para usar: botão direito em Graphic Sync > Executar script."""
+Só se importa uma vez: daí em diante, o script atualiza-se com este programa. Se já lá tiver um Graphic Sync antigo, apague-o primeiro.
+
+Para usar: duplo clique em Graphic Sync."""
 
 
 class Worker(threading.Thread):
@@ -118,6 +120,7 @@ class Window:
             self.buttons[key] = ttk.Button(bar, text=text, command=command)
             self.buttons[key].pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Preparar o Affinity...", command=self.help).pack(side="right")
+        ttk.Button(bar, text="Archicad...", command=self.archicad).pack(side="right", padx=(0, 6))
 
         frame = ttk.Frame(root)
         frame.grid(row=2, sticky="nsew", **pad)
@@ -257,6 +260,46 @@ class Window:
             button.configure(text="Copiado")
         button = self.ttk.Button(row, text="Copiar o caminho da pasta", command=copy)
         button.pack(side="left")
+        bundle.deliver(bundle.SCRIPT, self.hub)
+        self.ttk.Button(row, text="Abrir a pasta", command=lambda: self.open(self.hub)).pack(side="left", padx=6)
+        guide = bundle.asset(bundle.GUIDE)
+        if guide:
+            self.ttk.Button(row, text="Guia completo", command=lambda: self.open(
+                bundle.deliver(bundle.GUIDE, self.hub))).pack(side="left")
+        self.ttk.Button(row, text="Fechar", command=window.destroy).pack(side="right")
+
+    def open(self, path):
+        if os.name == "nt":
+            os.startfile(path)
+        else:
+            self.write(str(path))
+
+    def archicad(self):
+        from tkinter import messagebox
+        window = self.dialog("Add-On do Archicad 30 (opcional)")
+        self.ttk.Label(window, wraplength=520, justify="left", text="Com o Add-On, publica os Layouts a partir do Archicad "
+                       "e eles aparecem aqui sozinhos. Sem ele, exporte o PDF como sempre.\n\nFeche o Archicad antes de "
+                       "instalar. O Windows vai pedir permissão de administrador.\n\nSe já o tinha adicionado no Gestor de "
+                       "Add-Ons a partir de outra pasta, retire esse primeiro.").pack(anchor="w")
+        row = self.ttk.Frame(window)
+        row.pack(fill="x", pady=(14, 0))
+
+        def install():
+            if bundle.asset(bundle.ADDON) is None:
+                messagebox.showwarning("Graphic Sync", "Esta cópia do programa não traz o Add-On.", parent=window)
+            elif bundle.install_addon_as_administrator():
+                messagebox.showinfo("Graphic Sync", "Add-On instalado. Abra o Archicad: o menu chama-se Graphic Sync.",
+                                    parent=window)
+            else:
+                messagebox.showwarning("Graphic Sync", "O Add-On não foi instalado. Confirme que o Archicad 30 está "
+                                       "fechado e que aceitou a permissão.\n\nEm alternativa, use Guardar o ficheiro e "
+                                       "adicione-o no Gestor de Add-Ons do Archicad.", parent=window)
+
+        def save():
+            if bundle.deliver(bundle.ADDON, self.hub):
+                self.open(self.hub)
+        self.ttk.Button(row, text="Instalar", command=install).pack(side="left")
+        self.ttk.Button(row, text="Guardar o ficheiro", command=save).pack(side="left", padx=6)
         self.ttk.Button(row, text="Fechar", command=window.destroy).pack(side="right")
 
     def conflicts(self):
@@ -291,6 +334,12 @@ class Window:
 
 def main(arguments=None):
     paths = sys.argv[1:] if arguments is None else arguments
+    if paths == [bundle.INSTALL]:
+        try:
+            bundle.install_addon()
+        except GraphicSyncError:
+            sys.exit(1)  # a janela que pediu confirma pelo ficheiro e explica
+        return
     hub = default_hub()
     hub.mkdir(parents=True, exist_ok=True)
     if sys.stderr is None:  # pythonw não tem consola: os erros inesperados ficam num ficheiro
