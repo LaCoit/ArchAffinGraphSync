@@ -7,7 +7,7 @@ Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Enviar folh
 | Opção | O que faz |
 |---|---|
 | Enviar folhas para o Affinity... | Descrito abaixo |
-| Abrir a pasta GraphicSync | Abre a pasta ao lado do `.pln` |
+| Abrir a pasta do projeto | Abre a pasta com `PDF` e `Ficheiros Affinity` |
 | Ver o registo da última publicação | Abre o `addon-ultima-execucao.txt` |
 | Como usar... | Passos resumidos |
 
@@ -20,9 +20,9 @@ Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Enviar folh
 5. Publica um Layout de cada vez, numa pasta só dele, e exige exatamente um PDF completo. À primeira falha pergunta se deve continuar.
 6. Escreve `GraphicSync/.staging/<job_id>/job.json` e deixa um recado em `<utilizador>/GraphicSync/.abrir`. Se o programa Graphic Sync estiver fechado, abre-o (caminho em `programa.txt`, escrito pelo próprio `.exe`).
 
-A pasta `GraphicSync` fica ao lado do `.pln`. O Add-On não guarda o `.pln`; atualizar Drawings pode deixá-lo com alterações por guardar.
+O projeto fica em `<utilizador>/GraphicSync/<nome do .pln>`, para o Affinity só precisar de autorização para uma pasta (ADR-025). Se já houver um projeto com esse nome, de outro `.pln`, pergunta se é o mesmo. Projetos feitos até à 0.10.0, ao lado do `.pln`, continuam lá. O Add-On não guarda o `.pln`; atualizar Drawings pode deixá-lo com alterações por guardar.
 
-Ficheiros em `GraphicSync`:
+Ficheiros na pasta do projeto:
 
 | Ficheiro | Para que serve |
 |---|---|
@@ -80,7 +80,7 @@ Em qualquer caso, enviar o `addon-ultima-execucao.txt`. Contém caminhos e nomes
 - Drawings colocados no Master Layout não são verificados.
 - Se o set não estiver em PDF, o Add-On avisa antes de publicar, mas depende do que o Archicad indicar. Não usar neste set itens configurados para impressora.
 - A pasta de destino guardada no set não muda (TESTED, 27-12-2026; o registo mostra-a antes e depois).
-- Guardar o `.pln` com outro nome na mesma pasta faz o Add-On perguntar se é o mesmo projeto.
+- Mudar o `.pln` de nome cria um projeto novo; mudá-lo só de pasta faz o Add-On perguntar se é o mesmo.
 
 ## FACT / HYPOTHESIS / TESTED
 

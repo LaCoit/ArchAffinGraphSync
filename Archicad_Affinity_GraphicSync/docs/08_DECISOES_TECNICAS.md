@@ -71,3 +71,9 @@
 
 ## ADR-024 — O script do Affinity é um carregador
 **Estado:** aceite. A Biblioteca não deixa substituir um script com o mesmo nome, e cada versão obrigava a apagar e importar. O `.afscript` passa a ter só o `loader.js`, que faz `require` do `graphicsync.js` mantido pelo programa em `<utilizador>/GraphicSync`. O Affinity documenta esta via nas Configurações ("os scripts também podem importar módulos desses locais"). A geração de código a partir de texto continua desligada. Custo: quem puder escrever nessa pasta pode mudar o que o script faz; é a pasta do próprio utilizador.
+
+## ADR-025 — Um só lugar para todos os projetos
+**Estado:** aceite; substitui a pasta ao lado do `.pln`. O Affinity só deixa os scripts ler pastas autorizadas à mão, e cada projeto pedia uma nova, fácil de confundir com a dos PDFs. Os projetos passam a subpastas de `<utilizador>/GraphicSync`, que se autoriza uma vez. Não se mistura nada: cada um tem a sua subpasta, e um nome repetido dá "(2)" ou uma pergunta. Escrever nas configurações do Affinity foi posto de lado: a autorização é uma proteção que deve ser dada pelo utilizador. Custo: copiar a pasta do `.pln` já não leva o projeto Graphic Sync atrás.
+
+## ADR-026 — Atualizar pelas Releases do GitHub
+**Estado:** aceite. O programa só pergunta qual é a última versão e só a instala depois de o utilizador aceitar. Exige o endereço deste repositório e o SHA-256 que o GitHub publica. A versão anterior é renomeada e só se apaga depois de a nova abrir. Sem assinatura digital, a confiança assenta na conta do GitHub: quem a controlar pode publicar uma versão. Publicar: etiqueta `vX.Y.Z` igual à versão do programa.
