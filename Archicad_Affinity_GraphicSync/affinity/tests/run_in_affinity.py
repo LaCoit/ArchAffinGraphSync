@@ -19,6 +19,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1] / "engine")]
 
 from affinity_mcp import Affinity  # noqa: E402
 from graphicsync import plan as planning  # noqa: E402
+from graphicsync import views as view_module  # noqa: E402
 from graphicsync.exchange import import_pdf  # noqa: E402
 from graphicsync.store import Project  # noqa: E402
 from tests import samples  # noqa: E402
@@ -332,6 +333,70 @@ def moved(session):
     check("folha deslocada: nada fica por aplicar", s.plan()["instances"] == [])
 
 
+def views(session):
+    """Um grupo por vista do Archicad: aspeto, objetos novos no grupo certo, ordem, nomes e respeito pelo que o utilizador fez."""
+    s, check = session, session.check
+    s.js(NEW_DOCUMENT)
+    border, stamp = "0 G 1 w 20 20 800 555 re S", samples.label("Carimbo", x=640, y=40)
+    left, right = [samples.HATCH, samples.WALL, samples.DOOR, samples.label("Cozinha")], [SHAPES]
+    frames = [{"guid": "vista-a", "name": "Planta", "bounds_mm": [30, 60, 142, 180]},
+              {"guid": "vista-b", "name": "Corte A", "bounds_mm": [144, 20, 262, 120]}]
+
+    def publish(*parts):
+        data = s.publish(*parts)
+        project = s.project
+        view_module.update_layout(project, project.layout(s.layout), frames)
+        project.save()
+        return data
+
+    def tree():
+        """Nomes dos grupos e, em cada um, quantos objetos tem; os soltos contam-se um a um."""
+        return s.js(NODE + """return all[0].node.children.toArray().map(n =>
+            n.hasKey('graphicsync.object') ? 1 : [n.userDescription, n.children.toArray().filter(c => c.hasKey('graphicsync.object')).length]);""")
+
+    def same(data, name):
+        check(name, (d := image_difference(data, s.image())) < 0.0003, f"{d:.2%}; {tree()}")
+
+    data = publish(border, *left, *right, stamp)
+    s.sync(place=[s.layout])
+    same(data, "vistas: aspeto igual ao PDF")
+    check("vistas: um grupo para cada uma, o resto solto", tree() == [1, ["Planta", 4], ["Corte A", 5], 1], str(tree()))
+
+    shift = NODE + """const group = [...G.viewGroups(all[0].node).values()].find(g => g.node.userDescription === 'Corte A').node;
+        const shift = t => doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, group), t));
+        const there = at(30, 60).multiply(Transform.createScale(1.5, 1.5));"""
+    s.js(shift + "shift(there); return null;")
+    line = "0 0.5 0 RG 3 w %d %d m %d %d l S"
+    changed = [border, line % (110, 110, 180, 130), *left[:3], samples.label("Cozinha", x=160, y=180), line % (120, 230, 280, 240),
+               line % (430, 480, 690, 490), SHAPES.replace("600 300 cm", "605 305 cm"), line % (430, 300, 690, 290), stamp, line % (650, 30, 700, 30)]
+    data = publish(*changed)
+    s.sync()
+    s.js(shift + "shift(there.inverted); return null;")
+    same(data, "vista deslocada: novos e alterados acompanham-na")
+    check("vistas: cada objeto novo no seu grupo", tree() == [1, ["Planta", 6], ["Corte A", 7], 1, 1], str(tree()))
+    check("vistas: nada fica por aplicar", s.plan()["instances"] == [])
+
+    data = publish(border, *changed[7:10], *changed[1:7], *changed[10:])
+    s.sync()
+    same(data, "vistas trocadas de ordem")
+    check("vistas: os grupos trocam inteiros", tree() == [1, ["Corte A", 7], ["Planta", 6], 1, 1] and s.plan()["instances"] == [], str(tree()))
+
+    frames[1]["name"] = "Corte B"
+    s.js(NODE + """const g = G.viewGroups(all[0].node).get('vista-a').node;
+        doc.executeCommand(DocumentCommand.createSetDescription(Selection.create(doc, g), 'Minha planta')); return null;""")
+    publish(border, *changed[7:10], *changed[1:7], *changed[10:], line % (650, 25, 700, 25))
+    s.sync()
+    check("vistas: nome novo do Archicad, sem mudar o do utilizador", tree() == [1, ["Corte B", 7], ["Minha planta", 6], 1, 1, 1], str(tree()))
+
+    s.js(NODE + """const g = G.viewGroups(all[0].node).get('vista-a').node;
+        doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, g.children.toArray()), g, NodeMoveType.After, NodeChildType.Main));
+        doc.executeCommand(DocumentCommand.createDeleteSelection(Selection.create(doc, g))); return null;""")
+    data = publish(border, *changed[7:10], *changed[1:7], line % (120, 120, 280, 120), *changed[10:], line % (650, 25, 700, 25))
+    s.sync()
+    same(data, "vista desagrupada pelo utilizador continua a atualizar")
+    check("vistas: não se volta a agrupar", tree() == [1, ["Corte B", 7], *[1] * 10] and s.plan()["instances"] == [], str(tree()))
+
+
 def exchange(session):
     """O script inteiro, com o motor a correr ao lado. Só as janelas são simuladas."""
     s, check = session, session.check
@@ -496,14 +561,14 @@ def real(session, pdf, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "texts", "moved", "exchange", "pictures", "stress"))
+    parser.add_argument("--only", choices=("cycle", "texts", "moved", "views", "exchange", "pictures", "stress"))
     parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
     parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
+    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("views", views), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
     if args.pdf:
         tests = [("real", lambda s: real(s, args.pdf, args.revision))]
     for name, test in tests:
