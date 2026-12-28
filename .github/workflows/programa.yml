@@ -8,12 +8,13 @@ on:
     paths:
       - 'Archicad_Affinity_GraphicSync/engine/**'
       - 'Archicad_Affinity_GraphicSync/affinity/**'
-      - 'Archicad_Affinity_GraphicSync/tools/windows/**'
+      - 'Archicad_Affinity_GraphicSync/tools/**'
+      - 'Archicad_Affinity_GraphicSync/addon/**'
       - '.github/workflows/programa.yml'
   workflow_dispatch:
 
 permissions:
-  contents: write   # só o passo da Release escreve
+  contents: read   # só a tarefa da Release, que não corre código de terceiros, pode escrever
   actions: read
 
 jobs:
@@ -24,23 +25,24 @@ jobs:
       run:
         shell: pwsh
         working-directory: Archicad_Affinity_GraphicSync
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - name: Juntar o que vai dentro
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           # O Add-On tem de ser o deste código: espera que a compilação dele acabe.
-          foreach ($i in 1..30) {
+          foreach ($i in 1..45) {
             $run = $null
             foreach ($r in (gh run list -w addon.yml -s success -L 10 --json databaseId,headSha | ConvertFrom-Json)) {
-              git diff --quiet $r.headSha HEAD -- addon/Src addon/RINT addon/RFIX addon/RFIX.win addon/CMakeLists.txt addon/config.json 2>$null
+              git diff --quiet $r.headSha HEAD -- addon/Src addon/RINT addon/RFIX addon/RFIX.win addon/CMakeLists.txt addon/config.json ../.github/workflows/addon.yml 2>$null
               if ($LASTEXITCODE -eq 0) { $run = $r.databaseId; break }
             }
             if ($run) { break }
@@ -53,7 +55,11 @@ jobs:
           Copy-Item _addon/GraphicSync.apx, affinity/GraphicSync.afscript, affinity/graphicsync.js, tools/windows/COMECAR-AQUI.html extra/
       - name: Compilar
         run: |
-          pip install --disable-pip-version-check -q ./engine 'pyinstaller>=6.11,<7'
+          $ErrorActionPreference = 'Stop'
+          pip install --disable-pip-version-check -q --require-hashes --only-binary=:all: -r tools/windows/requisitos-exe.txt
+          if ($LASTEXITCODE) { exit 1 }
+          pip install --disable-pip-version-check -q --no-deps --no-build-isolation ./engine
+          if ($LASTEXITCODE) { exit 1 }
           Set-Content start.py "from graphicsync.app import main`nmain()"
           pyinstaller --noconfirm --onefile --windowed --name GraphicSync --add-data "extra;extra" --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pikepdf --collect-data graphicsync --exclude-module PIL._avif --exclude-module numpy start.py
           if ($LASTEXITCODE) { exit 1 }
@@ -106,14 +112,38 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: GraphicSync-exe
-          path: Archicad_Affinity_GraphicSync/dist/GraphicSync.exe
+          path: |
+            Archicad_Affinity_GraphicSync/dist/GraphicSync.exe
+            Archicad_Affinity_GraphicSync/dist/LICENCAS-DE-TERCEIROS.txt
           if-no-files-found: error
+
+  release:
+    needs: exe
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: Archicad_Affinity_GraphicSync
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: GraphicSync-exe
+          path: Archicad_Affinity_GraphicSync/dist
       - name: Publicar a Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETA: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $versao = '${{ github.ref_name }}'.Substring(1)
+          $versao = $env:ETIQUETA.Substring(1)
           if (-not (Select-String -Quiet -SimpleMatch "version = `"$versao`"" engine/pyproject.toml)) { throw 'a etiqueta não é a versão do programa' }
           python -c "import re, sys; from pathlib import Path; t = Path('CHANGELOG.md').read_text(encoding='utf-8'); m = re.search(r'^## ' + re.escape(sys.argv[1]) + r' .*?\n(.*?)(?=^## |\Z)', t, re.S | re.M); Path('notas.md').write_text(m[1].strip(), encoding='utf-8')" $versao
-          gh release create '${{ github.ref_name }}' dist/GraphicSync.exe dist/LICENCAS-DE-TERCEIROS.txt --title "Graphic Sync $versao" --notes-file notas.md
+          gh release create $env:ETIQUETA dist/GraphicSync.exe dist/LICENCAS-DE-TERCEIROS.txt --title "Graphic Sync $versao" --notes-file notas.md
           if ($LASTEXITCODE) { exit 1 }

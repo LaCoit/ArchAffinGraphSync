@@ -56,6 +56,8 @@ def process_job(job_path):
         raise GraphicSyncError("job_invalid", "Comando desconhecido.")
     check_fields(job, JOB_FIELDS, "Job")
     for layout in job["published_layouts"]:
+        if isinstance(layout, dict) and layout.get("source_layout_name") == "":
+            layout["source_layout_name"] = str(layout.get("source_layout_id") or "") or "Sem nome"
         check_fields(layout, LAYOUT_FIELDS, "Layout")
     guids = [layout["source_layout_guid"] for layout in job["published_layouts"]]
     if not guids or len(set(guids)) < len(guids):

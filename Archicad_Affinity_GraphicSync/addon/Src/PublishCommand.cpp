@@ -12,6 +12,7 @@
 #include "PublishCommand.hpp"
 #include "PublishDialog.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <set>
 #include <stdexcept>
@@ -43,6 +44,11 @@ bool IsDemo ()
 GS::UniString FromUtf8 (const std::string& text)
 {
 	return GS::UniString (text.c_str (), CC_UTF8);
+}
+
+GS::UniString FromApiName (const char* name)
+{
+	return IsUtf8 (name) ? GS::UniString (name, CC_UTF8) : GS::UniString (name);
 }
 
 std::string ToUtf8 (const GS::UniString& text)
@@ -243,6 +249,8 @@ void ReadLayoutData (LayoutItem& layout, Report& report)
 	Require (ACAPI_Window_GetDatabaseInfo (&database), "Não foi possível ler o ID de um Layout");
 	layout.data.sourceLayoutId = ToUtf8 (GS::UniString (database.ref));
 	layout.data.sourceLayoutName = LayoutNameWithoutId (ToUtf8 (GS::UniString (info.layoutName)), layout.data.sourceLayoutId);
+	if (layout.data.sourceLayoutName.empty ())
+		layout.data.sourceLayoutName = layout.data.sourceLayoutId.empty () ? "Sem nome" : layout.data.sourceLayoutId;
 
 	report.Add ("layout " + layout.data.sourceLayoutGuid + " \"" + layout.Label () + "\" "
 		+ FormatMillimetres (info.sizeX) + "x" + FormatMillimetres (info.sizeY) + " mm, layoutPageNumber=" + std::to_string (info.layoutPageNumber));
@@ -323,6 +331,9 @@ private:
 // Nome e moldura dos desenhos do Layout ativo, para o motor os agrupar. Falhar aqui não impede a publicação.
 void ReadDrawings (LayoutItem& layout, Report& report)
 {
+	API_DatabaseInfo current = {};
+	if (ACAPI_Database_GetCurrentDatabase (&current) != NoError || ToGuidText (current.databaseUnId.elemSetId) != ToGuidText (layout.database.elemSetId))
+		return;		// a folha não abriu: os desenhos que aqui estão são de outra
 	GS::Array<API_Guid> drawings;
 	if (ACAPI_Element_GetElemList (API_DrawingID, &drawings) != NoError)
 		return;
@@ -338,12 +349,17 @@ void ReadDrawings (LayoutItem& layout, Report& report)
 		std::string name;
 		API_DrawingLinkInfo link = {};
 		if (ACAPI_Drawing_GetDrawingLink (&guid, &link) == NoError) {
-			name = ToUtf8 (GS::UniString (link.name, CC_UTF8));
+			name = ToUtf8 (FromApiName (link.name));
 			delete link.linkPath;
 			if (link.viewPath != nullptr)
 				BMKillPtr (&link.viewPath);
 		}
 		const API_Box& box = element.drawing.bounds;
+		const auto usable = [] (double metres) { return std::isfinite (metres) && std::abs (metres) < 1000.0; };
+		if (!usable (box.xMin) || !usable (box.xMax) || !usable (box.yMin) || !usable (box.yMax)) {
+			report.Add ("vista " + ToGuidText (guid) + " sem moldura utilizável: \"" + name + "\"");
+			continue;
+		}
 		PlacedDrawing drawing;
 		drawing.guid = ToGuidText (guid);
 		drawing.name = name;
@@ -468,8 +484,10 @@ ProjectPlace ChooseProjectPlace (const fs::path& plnFile)
 		FromUtf8 ("É o mesmo"), FromUtf8 ("Cancelar"), FromUtf8 ("É outro projeto"));
 	if (answer == 1)
 		WriteProjectId (place.directory, stored, place.identity);
-	else if (answer == 3)
+	else if (answer == 3) {
 		place.directory = place.alternative;
+		place.identity = place.hubIdentity;
+	}
 	else
 		throw Cancelled ();
 	return place;
@@ -481,7 +499,7 @@ std::string GetProjectId (const ProjectPlace& place)
 {
 	const ProjectId stored = ReadProjectId (place.directory, place.identity);
 	if (stored.status == ProjectIdStatus::Invalid)
-		throw std::runtime_error ("O ficheiro addon-project-id.txt, na pasta do projeto, está estragado. Reponha-o de uma cópia de segurança: um ID novo faria o motor tratar este projeto como outro.");
+		throw std::runtime_error ("O ficheiro addon-project-id.txt, na pasta do projeto, está ocupado ou estragado. Tente outra vez daqui a pouco; se continuar, reponha-o de uma cópia de segurança: um ID novo faria o motor tratar este projeto como outro.");
 	if (stored.status == ProjectIdStatus::SamePln)
 		return stored.id;
 	const std::string id = stored.id.empty () ? ToGuidText (GSGuid2APIGuid (GS::Guid (GS::Guid::GenerateGuid))) : stored.id;
@@ -529,7 +547,7 @@ void PublishAll (const fs::path& plnFile, const ProjectPlace& place, Report& rep
 	size_t selected = 0;
 	std::vector<GS::UniString> names;
 	for (size_t i = 0; i < sets.size (); ++i) {
-		names.push_back (GS::UniString (sets[i].name));
+		names.push_back (FromApiName (sets[i].name));
 		if (ToGuidText (sets[i].guid) == last.setGuid)
 			selected = i;
 	}
@@ -544,7 +562,7 @@ void PublishAll (const fs::path& plnFile, const ProjectPlace& place, Report& rep
 			CollectLayouts (sets[index].rootGuid, knownLayouts, seen, layouts, ignored, notPdf, report);
 		} catch (const std::exception& e) {
 			layouts.clear ();
-			text = std::string (e.what ()) + "\n";
+			text = ErrorMessage (e) + "\n";
 		}
 		if (layouts.empty () && text.empty ())
 			text += "Este set não tem Layouts. Escolha outro.\n";
@@ -626,7 +644,7 @@ void PublishAll (const fs::path& plnFile, const ProjectPlace& place, Report& rep
 				PublishLayout (publisherSet, layouts[i], jobDirectory, i, report);
 				job.publishedLayouts.push_back (layouts[i].data);
 			} catch (const std::exception& e) {
-				failed.push_back (layouts[i].Label () + ": " + e.what ());
+				failed.push_back (layouts[i].Label () + ": " + ErrorMessage (e));
 				report.Add ("FALHOU: " + failed.back ());
 				// Só à primeira falha: se a causa for geral (cancelar, licença), evita repetir o erro em todos os Layouts.
 				if (failed.size () == 1 && i + 1 < layouts.size ()
@@ -659,7 +677,7 @@ void PublishAll (const fs::path& plnFile, const ProjectPlace& place, Report& rep
 			result += "\nAbra o programa Graphic Sync: não está aberto e não sei onde está.\n";
 	} catch (const std::exception& e) {
 		// A publicação está feita; só falta o programa saber dela.
-		report.Add (std::string ("aviso ao programa falhou: ") + e.what ());
+		report.Add (std::string ("aviso ao programa falhou: ") + ErrorMessage (e));
 		result = "Abra o programa Graphic Sync e largue em cima dele esta pasta:\n" + PathToUtf8 (projectDirectory) + "\n";
 	}
 	if (!failed.empty ())
@@ -688,7 +706,7 @@ void RunPublishCommand ()
 	} catch (const Cancelled&) {
 		report.Add ("cancelado pelo utilizador");
 	} catch (const std::exception& e) {
-		error = e.what ();
+		error = ErrorMessage (e);
 	} catch (const GS::Exception& e) {
 		error = "Erro interno do Archicad: " + ToUtf8 (e.GetMessage ());
 	} catch (...) {
@@ -729,7 +747,7 @@ void OpenInProject (const char* fileName) noexcept
 			throw std::runtime_error ("Este projeto ainda não foi publicado com o Graphic Sync.");
 		OpenInWindows (path.make_preferred ());
 	} catch (const std::exception& e) {
-		error = e.what ();
+		error = ErrorMessage (e);
 	} catch (...) {
 		error = "Erro desconhecido.";
 	}

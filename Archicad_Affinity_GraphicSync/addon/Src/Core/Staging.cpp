@@ -3,11 +3,13 @@
 #include "JobContract.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -64,6 +66,30 @@ bool LooksLikeCompletePdf (const fs::path& file)
 	return stream.gcount () == tailSize && tail.find ("%%EOF") != std::string::npos;
 }
 
+
+// O antivírus ou o OneDrive podem ter o ficheiro aberto por instantes. Desistir à primeira perdia a publicação toda.
+void MoveFilePatiently (const fs::path& from, const fs::path& to)
+{
+	for (int attempt = 1; ; ++attempt) {
+		std::error_code error;
+		fs::rename (from, to, error);
+		if (!error)
+			return;
+		if (attempt == 60 || !fs::exists (from))
+			throw fs::filesystem_error ("rename", from, to, error);
+		std::this_thread::sleep_for (std::chrono::milliseconds (50));
+	}
+}
+
+
+// O Windows corta os espaços e pontos finais ao criar uma pasta, e depois não a encontra com o nome completo.
+std::string FolderName (std::string name)
+{
+	while (!name.empty () && (name.back () == ' ' || name.back () == '.'))
+		name.pop_back ();
+	return name.empty () ? "Projeto" : name;
+}
+
 }
 
 
@@ -98,12 +124,16 @@ ProjectPlace LocateProject (const fs::path& userDirectory, const fs::path& plnFi
 
 	// Projetos feitos até à 0.10.0, ao lado do .pln: os documentos do Affinity apontam para lá.
 	const fs::path beside = plnFile.parent_path () / "GraphicSync";
-	if (fs::exists (beside / "graphicsync.manifest.json"))
-		return { beside, PathToUtf8 (plnFile.filename ()), {}, {} };
 
 	ProjectPlace place;
-	place.identity = PathToUtf8 (plnFile);
+	place.identity = place.hubIdentity = PathToUtf8 (plnFile);
 	const fs::path hub = userDirectory / "GraphicSync";
+	const std::string name = FolderName (PathToUtf8 (plnFile.stem ()));
+	place.directory = hub / PathFromUtf8 (name);
+	// Primeiro a pasta com o nome do .pln: uma cópia de segurança posta aqui ao lado tem o mesmo dono.
+	const ProjectIdStatus named = ReadProjectId (place.directory, place.identity).status;
+	if (named == ProjectIdStatus::SamePln)
+		return place;
 	if (fs::is_directory (hub)) {
 		for (const fs::directory_entry& entry : fs::directory_iterator (hub)) {
 			if (entry.is_directory () && ReadProjectId (entry.path (), place.identity).status == ProjectIdStatus::SamePln) {
@@ -116,15 +146,27 @@ ProjectPlace LocateProject (const fs::path& userDirectory, const fs::path& plnFi
 	const auto taken = [] (const fs::path& directory) {
 		return fs::exists (ProjectIdFile (directory)) || fs::exists (directory / "graphicsync.manifest.json");
 	};
-	const std::string name = PathToUtf8 (plnFile.stem ());
-	place.directory = hub / PathFromUtf8 (name);
-	if (!taken (place.directory))
+	const auto freeDirectory = [&] {
+		fs::path directory = hub / PathFromUtf8 (name);
+		for (int number = 2; taken (directory); ++number)
+			directory = hub / PathFromUtf8 (name + " (" + std::to_string (number) + ")");
+		return directory;
+	};
+	if (fs::exists (beside / "graphicsync.manifest.json")) {
+		place.directory = beside;
+		place.identity = PathToUtf8 (plnFile.filename ());
+		const ProjectId owner = ReadProjectId (beside, place.identity);
+		if (owner.status == ProjectIdStatus::OtherPln) {		// outra versão do projeto, na mesma pasta
+			place.otherPln = owner.plnName;
+			place.alternative = freeDirectory ();
+		}
+		return place;
+	}
+	// Com o ficheiro ilegível, criar outra pasta fazia o Affinity deixar de receber atualizações: GetProjectId explica.
+	if (!taken (place.directory) || named == ProjectIdStatus::Invalid)
 		return place;
 	place.otherPln = ReadProjectId (place.directory, place.identity).plnName;
-	int number = 2;
-	do {
-		place.alternative = hub / PathFromUtf8 (name + " (" + std::to_string (number++) + ")");
-	} while (taken (place.alternative));
+	place.alternative = freeDirectory ();
 	if (place.otherPln.empty ())		// projeto de PDFs adicionados à mão
 		place.directory = place.alternative;
 	return place;
@@ -217,7 +259,7 @@ std::string AdoptSinglePdf (const fs::path& jobDirectory, const fs::path& itemDi
 	const fs::path target = jobDirectory / fileName;
 	if (fs::exists (fs::symlink_status (target)))
 		throw std::runtime_error ("Já existe um PDF para este Layout no job.");
-	fs::rename (pdfs.front (), target);
+	MoveFilePatiently (pdfs.front (), target);
 
 	std::error_code ignored;		// restos não invalidam o job: o contrato só refere output_file
 	fs::remove_all (itemDirectory, ignored);
@@ -235,7 +277,7 @@ void WriteFileAtomically (const fs::path& file, const std::string& content)
 		stream.close ();
 		if (!stream)
 			throw std::runtime_error ("Não foi possível escrever: " + PathToUtf8 (temporary));
-		fs::rename (temporary, file);
+		MoveFilePatiently (temporary, file);
 	} catch (...) {
 		std::error_code ignored;
 		fs::remove (temporary, ignored);
@@ -292,6 +334,32 @@ fs::path ReadProgramPath (const fs::path& userDirectory)
 	const fs::path program = PathFromUtf8 (line);
 	std::error_code ignored;
 	return program.is_absolute () && LowerExtension (program) == ".exe" && fs::is_regular_file (program, ignored) ? program : fs::path ();
+}
+
+
+bool IsUtf8 (const std::string& text)
+{
+	for (size_t i = 0; i < text.size (); ++i) {
+		const unsigned char first = static_cast<unsigned char> (text[i]);
+		const int more = first < 0x80 ? 0 : first >= 0xC2 && first < 0xE0 ? 1 : first >= 0xE0 && first < 0xF0 ? 2 : first >= 0xF0 && first < 0xF5 ? 3 : -1;
+		if (more < 0 || i + static_cast<size_t> (more) >= text.size ())
+			return false;
+		for (int k = 0; k < more; ++k) {
+			if ((static_cast<unsigned char> (text[++i]) & 0xC0) != 0x80)
+				return false;
+		}
+	}
+	return true;
+}
+
+
+std::string ErrorMessage (const std::exception& error)
+{
+	// No Windows, what () de um erro de ficheiro traz o caminho na codificação do sistema, que aqui sairia estragado.
+	if (const auto* file = dynamic_cast<const fs::filesystem_error*> (&error))
+		return "Erro de ficheiro " + std::to_string (file->code ().value ()) + " em " + PathToUtf8 (file->path1 ())
+			+ ". Confirme que há espaço no disco e que nenhum programa tem o ficheiro aberto.";
+	return error.what ();
 }
 
 }

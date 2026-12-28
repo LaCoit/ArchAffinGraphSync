@@ -2,6 +2,7 @@
 // As funções lançam std::runtime_error (mensagem em UTF-8) ou std::filesystem::filesystem_error.
 #pragma once
 
+#include <exception>
 #include <filesystem>
 #include <set>
 #include <string>
@@ -17,7 +18,8 @@ struct ProjectPlace {
 	std::filesystem::path	directory;		// pode ainda não existir
 	std::string				identity;		// o que se compara com addon-project-id.txt
 	std::string				otherPln;		// não vazio: a pasta com este nome é de outro .pln; perguntar se é o mesmo projeto
-	std::filesystem::path	alternative;	// a usar se não for
+	std::filesystem::path	alternative;	// a usar se não for, com hubIdentity
+	std::string				hubIdentity;
 };
 ProjectPlace			LocateProject (const std::filesystem::path& userDirectory, const std::filesystem::path& plnFile);
 
@@ -54,6 +56,13 @@ void					RemoveJobDirectory (const std::filesystem::path& projectDirectory, cons
 // Exige exatamente um PDF completo em itemDirectory (com subpastas), move-o para <jobDirectory>/<layoutGuid>.pdf,
 // apaga itemDirectory e devolve o nome do ficheiro, relativo a jobDirectory.
 std::string				AdoptSinglePdf (const std::filesystem::path& jobDirectory, const std::filesystem::path& itemDirectory, const std::string& layoutGuid);
+
+// Verdadeiro se o texto for UTF-8 válido. O DevKit não diz em que codificação vêm alguns nomes char[]; um nome com
+// acentos noutra codificação praticamente nunca é UTF-8 válido por acaso.
+bool					IsUtf8 (const std::string& text);
+
+// O que dizer ao utilizador, em UTF-8.
+std::string				ErrorMessage (const std::exception& error);
 
 // Escreve num ficheiro temporário ao lado e só depois muda o nome.
 void					WriteFileAtomically (const std::filesystem::path& file, const std::string& content);

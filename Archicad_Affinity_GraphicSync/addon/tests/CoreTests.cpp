@@ -227,6 +227,21 @@ static void TestFiles (const fs::path& root)
 	CHECK (other.otherPln == PathToUtf8 (pln) && other.alternative == place / "Casa (2)");
 	Put (root / "antiga" / "GraphicSync" / "graphicsync.manifest.json", "{}");
 	CHECK (LocateProject (person, root / "antiga" / "Casa.pln").directory == root / "antiga" / "GraphicSync");
+	const fs::path old = root / "antiga" / "GraphicSync";
+	WriteProjectId (old, GuidA, "Casa.pln");
+	CHECK (LocateProject (person, root / "antiga" / "Casa.pln").otherPln.empty ());
+	const ProjectPlace variant = LocateProject (person, root / "antiga" / "Casa - variante.pln");
+	CHECK (variant.directory == old && variant.otherPln == "Casa.pln" && variant.alternative == place / "Casa - variante");
+	WriteProjectId (variant.alternative, GuidB, variant.hubIdentity);		// respondeu que é outro: não volta a perguntar
+	CHECK (LocateProject (person, root / "antiga" / "Casa - variante.pln").directory == variant.alternative);
+	CHECK (IsUtf8 ("Planta") && IsUtf8 ("") && IsUtf8 ("Al\xC3\xA7" "ado") && !IsUtf8 ("Al\xE7" "ado") && !IsUtf8 ("fim\xC3"));
+	// Ficheiro vazio ou ilegível: nunca outra pasta em silêncio.
+	Put (place / "Torre" / "addon-project-id.txt", "");
+	CHECK (LocateProject (person, root / "Torre.pln").directory == place / "Torre" && LocateProject (person, root / "Torre.pln").otherPln.empty ());
+	// Uma cópia de segurança dentro da mesma pasta não passa a ser o projeto.
+	WriteProjectId (place / "Backup Casa", GuidA, PathToUtf8 (pln));
+	CHECK (LocateProject (person, pln).directory == place / "Casa");
+	CHECK (LocateProject (person, root / "Projeto final .pln").directory == place / "Projeto final");
 	Put (place / "Mapa" / "graphicsync.manifest.json", "{}");
 	CHECK (LocateProject (person, root / "Mapa.pln").directory == place / "Mapa (2)");
 	}
