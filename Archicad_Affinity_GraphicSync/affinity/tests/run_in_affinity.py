@@ -77,7 +77,9 @@ class Session:
         return self.js("G.finishUndo(Document.current); return G.readState(Document.current);")
 
     def plan(self, **kwargs):
-        return planning.make_plan(self.project, self.state(), **kwargs)
+        state = self.state()
+        planning.confirm_plan(self.project, state, late=True)  # como o programa: depois de um Ctrl+Z, conta o que lá está
+        return planning.make_plan(self.project, state, **kwargs)
 
     def apply(self, plan):
         return self.js(f"return G.applyPlan(Document.current, {json.dumps(plan)}, {json.dumps(self.windows)});")
@@ -523,6 +525,15 @@ def guards(session):
         const pick = Selection.create(doc, layer); doc.executeCommand(DocumentCommand.createTransform(pick, at(-10, 5)));""")
     difference = image_difference(data, s.image())
     check("o que é novo aparece junto do resto, com o Fundo", difference < 0.0005, f"{difference:.3%}")
+
+    # Mudar o dpi do documento para metade é isto: a camada a 50 %, com o que está dentro na escala antiga.
+    line = "0 0.5 0 RG 3 w 400 100 m 500 160 l S"
+    width = "const all = G.findContainers(Document.current); return [all[0].node.transformInterface.transform.data[0], ...all[0].objects.slice(-1).map(o => { const c = o.node.curvesInterface.polyCurve.curves.toArray()[0]; return Math.abs(c.getPoint(c.pointCount - 1).x - c.getPoint(0).x); })];"
+    s.js(NODE + """const tag = JSON.parse(all[0].node.getValueForKey('graphicsync.instance'));
+        doc.executeCommand(DocumentCommand.createSetTagValueForKey(Selection.create(doc, all[0].node), 'graphicsync.instance', JSON.stringify({ ...tag, dpi: 600 })));""")
+    s.publish(*base, line)
+    s.sync()
+    check("o que é novo usa o dpi com que a folha foi colocada", abs(s.js(width)[1] - 100 / 72 * 600) < 1, str(s.js(width)))
 
     # Um objeto do Archicad dentro de outro deixa de se atualizar: tem de se dizer.
     s.js(NODE + """const [a, b] = all[0].objects.map(o => o.node);

@@ -148,6 +148,7 @@ Depois de abrir um projeto na 0.15.0, as versões anteriores já não o consegue
 ## Por publicar
 - Mover a folha inteira com Ctrl+A já não conta como alteração de cada objeto: o que é novo no Archicad aparece junto do resto, e o que lá é apagado sai sem perguntar.
 - Uma palavra com outra cor ou tamanho já não se perde quando no Archicad muda só a cor ou a letra do texto: decide em **Decidir...** Expoentes e sublinhados também contam.
+- Depois de mudar o dpi do documento, o que é novo no Archicad continua a aparecer no tamanho certo.
 - Se a folha mudar de formato no Archicad, o Fundo acompanha-a e o resumo avisa.
 - O resumo conta também os objetos do Archicad postos dentro de outros, que deixam de se atualizar.
 - Dois avisos que se repetiam para sempre dizem-se uma só vez.

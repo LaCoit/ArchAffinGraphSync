@@ -67,7 +67,7 @@ O script aplica por esta ordem: apagar, atualizar no mesmo nó, ordenar, criar, 
 
 | Tag | Onde | JSON |
 |---|---|---|
-| `graphicsync.instance` | Camada da instância | `id`, `layout`, `sync`, `from`, `project`, `page` |
+| `graphicsync.instance` | Camada da instância | `id`, `layout`, `sync`, `from`, `project`, `page`, `dpi` (o do documento quando a folha foi colocada) |
 | `graphicsync.object` | Cada objeto | `id`, `hash`, `applied` |
 | `graphicsync.view` | Grupo de cada vista do Archicad | `id`, `name` (o último dado pelo Archicad) |
 | `graphicsync.background` | Retângulo branco opcional de cada folha | vazio; o motor não o recebe |

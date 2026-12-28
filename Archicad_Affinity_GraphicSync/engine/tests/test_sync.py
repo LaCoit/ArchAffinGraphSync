@@ -547,6 +547,18 @@ class PlanTests(SyncCase):
         self.sync()
         self.assertEqual(self.document.ids(instance), wanted)
 
+    def test_undone_delete_is_done_again(self):
+        instance = self.place()
+        before = copy.deepcopy(self.document.instances)
+        self.publish(samples.sheet("\n".join([samples.HATCH, samples.WALL])))
+        self.sync()
+        wanted = self.document.ids(instance)
+        self.assertLess(len(wanted), len(before[instance]["objects"]))
+        self.document.instances = before  # Ctrl+Z traz de volta o que saiu no Archicad
+        planning.confirm_plan(self.project, self.document.state(), late=True)
+        self.assertEqual(self.sync()["warnings"], [])
+        self.assertEqual(self.document.ids(instance), wanted)
+
     def test_object_from_another_sheet_is_left_alone(self):
         instance = self.place()
         self.document.instances[instance]["objects"].insert(1, {

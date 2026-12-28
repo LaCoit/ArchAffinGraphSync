@@ -374,11 +374,17 @@ class Factory {
         this.doc = doc;
         this.images = images;
         this.bitmaps = new Map();
-        this.scale = doc.dpi / 25.4;
+        this.useSheet(null);
         this.warnings = new Set();
         this.none = FillDescriptor.createNone();
         this.families = null;
         this.fonts = new Map();
+    }
+
+    /** Mudar o dpi do documento reduz a camada, não o que está dentro dela: vale o dpi com que a folha foi colocada (TESTED no 3.3.4). */
+    useSheet(container) {
+        this.dpi = (container && readTag(container, TAG_INSTANCE)?.dpi) || this.doc.dpi;
+        this.scale = this.dpi / 25.4;
     }
 
     fill(source) {
@@ -706,6 +712,7 @@ function openInstance(doc, plan, entry, containers) {
 function applyInstance(factory, plan, entry, { container, nodes }, project) {
     const { doc } = factory, operations = kind => entry.operations.filter(o => o.op === kind);
     goToSpreadOf(doc, container);
+    factory.useSheet(container);
     const shifts = userShifts(container, managedNodes(container));
 
     // 1. Apagar. O que o utilizador tiver posto dentro (uma textura recortada pela forma) sai primeiro.
@@ -775,7 +782,7 @@ function applyInstance(factory, plan, entry, { container, nodes }, project) {
                 + 'A página do documento não muda sozinha: acerte-a em Configuração do documento');
     }
     tags.push(tagCommand(doc, container, TAG_INSTANCE, { ...previous, id: entry.destination_instance_id,
-        layout: entry.source_layout_guid, sync: plan.sync_id, project, ...(page ? { page } : {}),
+        layout: entry.source_layout_guid, sync: plan.sync_id, project, dpi: factory.dpi, ...(page ? { page } : {}),
         ...(entry.action === 'create' && entry.views ? { views: true } : {}) }));
     tags.push(tagCommand(doc, container, TAG_PENDING, null));
     return tags;
@@ -794,8 +801,10 @@ function setBackground(doc, { node: container, objects }, sheet, visible) {
         return;
     touched = true;
     goToSpreadOf(doc, container);
+    const factory = new Factory(doc);
+    factory.useSheet(container);
     if (!node) {
-        [node] = addNodes(doc, [new Factory(doc).definition({ type: 'path', fill: { rgba: [255, 255, 255, 255] }, stroke: null,
+        [node] = addNodes(doc, [factory.definition({ type: 'path', fill: { rgba: [255, 255, 255, 255] }, stroke: null,
             commands: sheetCurve(sheet) })], container);
         const first = container.children.toArray()[0], selection = Selection.create(doc, node);
         if (objects.length)
@@ -804,7 +813,7 @@ function setBackground(doc, { node: container, objects }, sheet, visible) {
             DocumentCommand.createSetEditable(selection, false)]);
     }
     if (visible) { // está trancado: não acompanha um Ctrl+A, nem o Layout que mudou de formato
-        const factory = new Factory(doc), selection = Selection.create(doc, node), { transform, domainTransform: outer } = node.transformInterface;
+        const selection = Selection.create(doc, node), { transform, domainTransform: outer } = node.transformInterface;
         const wanted = outer.multiply(asTransform(userShifts(container, objects).ofView(null) ?? IDENTITY));
         executeAll(doc, [DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(sheetCurve(sheet))),
             DocumentCommand.createTransform(selection, wanted.multiply(outer.multiply(transform).inverted))]);
