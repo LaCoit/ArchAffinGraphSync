@@ -59,6 +59,7 @@ Os conflitos decidem-se no botão **Decidir...** da janela do Graphic Sync.
 
 ## Limites
 
+- O título de um desenho rodado no Layout fica solto na folha, fora do grupo da vista.
 - Fotografias, gradientes, máscaras e recortes complexos entram como imagem: podem mover-se e receber efeitos, mas não se editam por dentro.
 - Os modos de fusão ficam só no PDF. O resumo avisa; o PDF em `exports/` pode ser colocado por baixo, à mão.
 - As imagens estão na pasta `GraphicSync`: se o script não as puder abrir, nada é alterado.

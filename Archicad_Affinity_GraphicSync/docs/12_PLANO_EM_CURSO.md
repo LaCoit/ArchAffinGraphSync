@@ -26,6 +26,8 @@ Enviar um pacote ao utilizador no fim de cada fase.
 
 ## Revisão completa (28-12-2026, 0.15.0)
 Pedida pelo utilizador, com agentes: motor, script do Affinity, Add-On e publicação. Os erros confirmados foram corrigidos e têm teste. Ficou por provar:
-- desenhos rodados no Layout: não se sabe se a moldura do Archicad já inclui a rotação (só afeta o agrupamento);
-- nomes de vistas e de Publisher Sets com acentos num Archicad em Windows;
 - Área de Trabalho noutro disco: o carregador não encontra a pasta (corrigir obriga a importar o script outra vez).
+
+Provado no Archicad 30 em Wine com o Add-On desta versão (28-12-2026): a moldura de um desenho rodado já inclui a rotação, e os objetos ficam no grupo da vista; nomes com acentos na vista e no `.pln` chegam certos. O título de um desenho rodado fica solto na folha.
+
+Uma segunda revisão, por outro agente, encontrou um erro introduzido pela primeira (vista nova numa folha já colocada) e falhas na reparação de projetos: corrigidos, com testes no Affinity real e no motor.
