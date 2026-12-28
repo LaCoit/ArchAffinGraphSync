@@ -398,13 +398,13 @@ def views(session):
 
     # O título do desenho é pintado no fim da folha, mas anda com a vista.
     s.js(NEW_DOCUMENT.replace("graphicsync-teste", "graphicsync-teste-real"))
-    title = ["0 G 0.5 w 85 78 m 402 78 l S", samples.label("Minha vista", x=200, y=82, size=9)]
+    title = ["0 G 0.5 w 85 54 m 402 54 l S", samples.label("Minha vista", x=200, y=58, size=9)]
     frames[0]["name"] = "Minha vista"
     data = publish(border, *left, *right, stamp, *title)
     s.sync(place=[s.layout])
     same(data, "título no grupo: aspeto igual ao PDF")
     check("título no grupo da vista", tree() == [1, ["Minha vista", 6], ["Corte B", 5], 1], str(tree()))
-    data = publish(border, *left, *right, stamp, title[0], samples.label("Minha vista 1:50", x=200, y=82, size=9))
+    data = publish(border, *left, *right, stamp, title[0], samples.label("Minha vista 1:50", x=200, y=58, size=9))
     s.sync()
     same(data, "título alterado")
     check("título continua no grupo", tree() == [1, ["Minha vista", 6], ["Corte B", 5], 1] and s.plan()["instances"] == [], str(tree()))
