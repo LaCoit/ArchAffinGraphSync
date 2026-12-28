@@ -22,7 +22,7 @@ A janela junta os de todos os projetos em `<utilizador>/GraphicSync/folhas.json`
 | `document_change` | `null`, `moved` ou `copied` |
 | `state` | Estado lido do documento |
 
-`state`: `document` (`persistent_uuid`, `title`, `path`), `affinity_version` e `instances[]`. Cada instância: `destination_instance_id`, `source_layout_guid`, `created_from_instance_id`, `last_sync_id`, `name` e `objects[]` pela ordem de pintura, do fundo para a frente. Cada objeto: `source_object_id`, `applied_hash` (o conteúdo que o Graphic Sync escreveu) e `changed` (só as propriedades que o utilizador mudou depois disso).
+`state`: `state_version` (`"1"`), `document` (`persistent_uuid`, `title`, `path`), `affinity_version` e `instances[]`. Cada instância: `destination_instance_id`, `source_layout_guid`, `created_from_instance_id`, `last_sync_id`, `name` e `objects[]` pela ordem de pintura, do fundo para a frente. Cada objeto: `source_object_id`, `applied_hash` (o conteúdo que o Graphic Sync escreveu) e `changed` (só as propriedades que o utilizador mudou depois disso).
 
 Um texto com partes de formatação diferente é comunicado como `text.content` alterado. Objetos com ID desconhecido na folha (vindos de outra) não são tocados e dão aviso.
 
@@ -55,6 +55,10 @@ Um `source` ou `set` com `fill.image` é um retângulo preenchido com o PNG dess
 
 Coordenadas em milímetros, origem no canto superior esquerdo, y para baixo.
 
+`page`: formato atual da folha (`width_mm`, `height_mm`). O script guarda-o na marca da instância, ajusta o Fundo e avisa se mudou.
+
+Se 90 % ou mais dos objetos soltos (ou dos de uma vista) tiverem o mesmo deslocamento, foi a folha que se moveu: o script não o comunica como alteração e cria os objetos novos com ele.
+
 `views[]`: as vistas da folha (`id`, `name`, `objects`: IDs por ordem de pintura, sempre um troço seguido). O script só agrupa instâncias criadas com esta lista (`views: true` na marca da instância).
 
 O script aplica por esta ordem: apagar, atualizar no mesmo nó, ordenar, criar, marcas. Todas as instâncias são marcadas com `pending` antes de começar; um erro anula até não haver nenhuma marca. Antes de apagar um objeto, o que o utilizador tiver posto dentro dele passa para a folha.
@@ -63,7 +67,7 @@ O script aplica por esta ordem: apagar, atualizar no mesmo nó, ordenar, criar, 
 
 | Tag | Onde | JSON |
 |---|---|---|
-| `graphicsync.instance` | Camada da instância | `id`, `layout`, `sync`, `from`, `project` |
+| `graphicsync.instance` | Camada da instância | `id`, `layout`, `sync`, `from`, `project`, `page` |
 | `graphicsync.object` | Cada objeto | `id`, `hash`, `applied` |
 | `graphicsync.view` | Grupo de cada vista do Archicad | `id`, `name` (o último dado pelo Archicad) |
 | `graphicsync.background` | Retângulo branco opcional de cada folha | vazio; o motor não o recebe |

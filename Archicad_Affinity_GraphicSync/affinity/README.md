@@ -39,15 +39,18 @@ Para atualizar basta exportar o PDF por cima e repetir o passo 2.
 |---|---|
 | Mover, rodar ou escalar | Fica; a geometria nova aparece no sítio e tamanho do utilizador |
 | Cor, traço, opacidade, texto, tipo de letra | Fica. Se a origem mudar **a mesma** propriedade, há conflito e nada muda nesse objeto |
-| Apagar um objeto | Não volta (repor: `graphicsync restore`) |
+| Apagar um objeto | Não volta. Para o ter outra vez, Ctrl+Z (ou, por linha de comandos, `graphicsync restore`) |
 | Objetos novos dentro ou fora da camada | Nunca são tocados. Se estiverem dentro de um desenho apagado no Archicad, passam para a folha |
 | Mover ou renomear o grupo de uma vista | Fica; o que é novo vai ter com ele. Um grupo desfeito não se refaz |
 | Agrupar objetos | O grupo fica inteiro, mesmo que a ordem mude no Archicad |
-| Formatar parte de um texto | Conta como texto alterado: se mudar no Archicad, há conflito |
+| Formatar parte de um texto (cor, letra, expoente, sublinhado) | Conta como texto alterado: se o texto, a cor ou a letra mudarem no Archicad, há conflito |
 | Tirar um objeto da camada da folha | Deixa de ser atualizado; o resumo diz quantos são |
 | Converter em curvas ou em imagem | Passa a ser do utilizador e deixa de ser atualizado |
+| Pôr um objeto do Archicad dentro de outro | Deixa de ser atualizado; o resumo diz quantos são |
 | Trancar camadas | Não impede a atualização |
 | Apagar uma vista inteira | Não volta, salvo se mudar tanto no Archicad (outra escala) que os objetos sejam outros |
+| Mover a folha inteira, pela camada ou com Ctrl+A | Fica onde a pôs, e o que é novo aparece junto. O **Fundo** está trancado: com Ctrl+A fica para trás; *Tirar* e *Pôr o fundo branco* leva-o para o sítio |
+| Duplicar um objeto (Ctrl+J) | O original e o duplicado deixam de ser atualizados até se apagar um deles |
 | Duplicar a camada (Ctrl+J) | Ambas ficam paradas até se usar *Registar cópia* |
 | Copiar a folha para outro documento | O script pergunta se passa a ser sincronizada em separado |
 | Guardar Como | O script pergunta se é o mesmo documento ou uma cópia |
@@ -63,6 +66,7 @@ Os conflitos decidem-se no botão **Decidir...** da janela do Graphic Sync.
 - Fotografias, gradientes, máscaras e recortes complexos entram como imagem: podem mover-se e receber efeitos, mas não se editam por dentro.
 - Os modos de fusão ficam só no PDF. O resumo avisa; o PDF em `exports/` pode ser colocado por baixo, à mão.
 - As imagens estão na pasta `GraphicSync`: se o script não as puder abrir, nada é alterado.
+- Se o Layout mudar de formato (A4 para A3), o Fundo acompanha-o, mas a página do documento não: muda-se em *Configuração do documento*. O resumo avisa.
 - Se o tipo de letra não estiver instalado, é usada a Arial e aparece um aviso.
 - Se a Área de Trabalho do Windows estiver noutro disco (`D:\Desktop`), o script não encontra a pasta `GraphicSync`.
 - Uma planta A3 real (10 393 objetos) demorou 1 min 45 s a colocar, em Wine.
