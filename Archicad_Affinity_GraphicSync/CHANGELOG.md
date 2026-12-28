@@ -144,3 +144,6 @@ Revisão completa do programa, sem funções novas.
 - Um bloqueio momentâneo do antivírus já não perde a publicação inteira.
 
 Depois de abrir um projeto na 0.15.0, as versões anteriores já não o conseguem ler.
+
+## Por publicar
+- A atualização do programa insiste se o antivírus estiver a ler o ficheiro novo, em vez de desistir logo.

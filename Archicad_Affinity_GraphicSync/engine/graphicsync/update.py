@@ -14,7 +14,7 @@ from http.client import HTTPException
 from pathlib import Path
 
 from . import GraphicSyncError, __version__
-from .store import discard
+from .store import discard, replace
 
 REPOSITORY = "LaCoit/ArchAffinGraphSync"
 AFTER, NOW = "--depois", "--atualizar"
@@ -72,11 +72,11 @@ def swap(new, program):
     old = program.with_suffix(".antigo")
     try:
         discard(old)
-        os.replace(program, old)
+        replace(program, old)  # insiste: o antivírus pode estar a ler o que se acabou de descarregar
         try:
-            os.replace(new, program)
+            replace(new, program)
         except OSError:
-            os.replace(old, program)
+            replace(old, program)
             raise
     except OSError as exc:
         discard(new)

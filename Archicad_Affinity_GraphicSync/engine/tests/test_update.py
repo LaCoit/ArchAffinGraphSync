@@ -1,3 +1,4 @@
+import os
 import functools
 import hashlib
 import http.server
@@ -46,6 +47,19 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.program.read_bytes(), b"versao nova")
         update.clean(self.program)
         self.assertEqual([p.name for p in self.program.parent.iterdir()], ["GraphicSync.exe"])
+
+    def test_swap_waits_for_the_antivirus(self):
+        new = update.download(update.check("1.9.0"), self.program)
+        real, busy = os.replace, [3]
+
+        def locked(source, target):
+            if busy[0] and Path(source) == new:
+                busy[0] -= 1
+                raise PermissionError("ocupado")
+            return real(source, target)
+        with mock.patch("os.replace", locked):
+            update.swap(new, self.program)
+        self.assertEqual(self.program.read_bytes(), b"versao nova")
 
     def test_same_or_older_version_is_ignored(self):
         self.assertIsNone(update.check("2.0.0"))
