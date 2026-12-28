@@ -132,12 +132,15 @@ Revisão completa do programa, sem funções novas.
 - Atualizar uma folha falhava quando a página ativa do documento era outra.
 - A ordem de pintura podia perder-se depois de anular; contornos sobrepostos podiam abrir buracos.
 - Num projeto com muitas folhas, cada pedido lia e gravava tudo. Num projeto real de 22 folhas, passou de cerca de 20 segundos para menos de 2, e de 2,7 GB para 0,3 GB de memória.
-- Um ficheiro estragado ou ocupado num projeto já não impede o programa de abrir. Se o projeto estiver estragado, **Decidir...** repõe a última cópia.
-- Um PDF ocupado por outro programa é lido mais tarde, em vez de se dizer "Sem alterações".
+- Um ficheiro estragado ou ocupado num projeto já não impede o programa de abrir. Se o projeto estiver estragado, **Decidir...** repõe a última cópia a que não falte nada.
+- Um PDF ocupado por outro programa é lido mais tarde, em vez de se dizer "Sem alterações", e o aviso aparece uma só vez.
+- Uma publicação do Archicad que encontre o projeto ocupado ou estragado fica à espera, em vez de se perder.
+- Uma decisão por tomar num documento ainda por guardar já aparece em **Decidir...**
 - Retirar um PDF da lista já não esconde a folha do Archicad com o mesmo nome.
 
 **Add-On (reinstalar)**
 - Um ficheiro de identificação ocupado já não cria outro projeto em silêncio, e dois `.pln` da mesma pasta voltam a perguntar se são o mesmo projeto.
+- Os nomes de vistas e de Publisher Sets com acentos são lidos seja qual for a codificação em que o Archicad os dê.
 - Um bloqueio momentâneo do antivírus já não perde a publicação inteira.
 
 Depois de abrir um projeto na 0.15.0, as versões anteriores já não o conseguem ler.

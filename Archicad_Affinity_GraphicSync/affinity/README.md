@@ -49,6 +49,7 @@ Para atualizar basta exportar o PDF por cima e repetir o passo 2.
 | Trancar camadas | Não impede a atualização |
 | Apagar uma vista inteira | Não volta, salvo se mudar tanto no Archicad (outra escala) que os objetos sejam outros |
 | Duplicar a camada (Ctrl+J) | Ambas ficam paradas até se usar *Registar cópia* |
+| Copiar a folha para outro documento | O script pergunta se passa a ser sincronizada em separado |
 | Guardar Como | O script pergunta se é o mesmo documento ou uma cópia |
 | Ctrl+Z depois de sincronizar | Pode ser preciso repetir; se ficar a meio, o script completa a anulação na execução seguinte. Se já trabalhou depois disso, pergunta primeiro |
 

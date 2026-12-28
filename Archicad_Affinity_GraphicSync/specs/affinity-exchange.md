@@ -40,7 +40,7 @@ Antes de um `plan` ou `preview`, o motor lê os PDFs vigiados que tenham mudado.
 |---|---|
 | `document_path_changed` | Pergunta se é o mesmo documento ou uma cópia e repete o pedido |
 | `copy_not_registered` | A cópia ainda usa os IDs do original |
-| `instance_elsewhere` | A folha (`instances[]`) veio de outro documento: pergunta e regista-a como cópia, com ID próprio |
+| `instance_elsewhere` | As folhas em `instances[]` vieram de outro documento: pergunta e regista-as como cópias, com ID próprio |
 | outros | Mostra a mensagem; nada é alterado |
 
 ## Plano
