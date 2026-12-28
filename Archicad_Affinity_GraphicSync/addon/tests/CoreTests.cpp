@@ -53,7 +53,7 @@ static Job SampleJob ()
 	job.publisherSetGuid = GuidC;
 	job.projectDirectory = "C:/Projeto/GraphicSync";
 	job.stagingDirectory = "C:/Projeto/GraphicSync/.staging/" + GuidA;
-	job.publishedLayouts.push_back ({ GuidB, GuidC, "A-101", "Planta \"Técnica\"", 841.0, 594.0, GuidB + ".pdf" });
+	job.publishedLayouts.push_back ({ GuidB, GuidC, "A-101", "Planta \"Técnica\"", 841.0, 594.0, GuidB + ".pdf", { { GuidC, "Corte A", 20.0, 61.75, 305.8, 367.0 } } });
 	return job;
 }
 
@@ -121,7 +121,10 @@ static void TestJson ()
 		"      \"source_layout_name\": \"Planta \\\"Técnica\\\"\",\n"
 		"      \"page_width_mm\": 841,\n"
 		"      \"page_height_mm\": 594,\n"
-		"      \"output_file\": \"" + GuidB + ".pdf\"\n"
+		"      \"output_file\": \"" + GuidB + ".pdf\",\n"
+		"      \"drawings\": [\n"
+		"        { \"guid\": \"" + GuidC + "\", \"name\": \"Corte A\", \"bounds_mm\": [20, 61.75, 305.8, 367] }\n"
+		"      ]\n"
 		"    }\n"
 		"  ]\n"
 		"}\n";
