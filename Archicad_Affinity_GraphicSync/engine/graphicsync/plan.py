@@ -415,6 +415,7 @@ def plan_update(plan, instance, item, scanned, revisions, overrides):
             operation["current_geometry"] = content["geometry"]
     if "geometry" in operation["set"]:
         operation["previous_geometry"] = base["geometry"]
+        operation["rule"] = (content["fill"] or {}).get("rule")  # um contorno que passa a vários precisa dela
     return operation
 
 

@@ -12,6 +12,7 @@ const { AddChildNodesCommandBuilder, CompoundCommandBuilder, DocumentCommand, No
 const { BlendMode } = require('/common.js');
 const { Dialog, DialogResult } = require('/dialog.js');
 const { Document, NewDocumentOptions } = require('/document.js');
+const { Environment } = require('/environment.js');
 const { BitmapFill, FillDescriptor, RasterExtendType, RasterResamplerType } = require('/fills.js');
 const { Font, FontFamily } = require('/fonts.js');
 const { File, FileSystemApi } = require('/fs.js');
@@ -199,6 +200,8 @@ function readGeometry(node) {
     return hash(parts.join('|'));
 }
 
+const readFont = atts => ({ family: atts.font.familyName, weight: atts.font.weight, italic: atts.font.isItalic, height: atts.height });
+
 function readNode(node) {
     const values = {
         transform: matrixOf(node.transformInterface.transform),
@@ -208,9 +211,16 @@ function readNode(node) {
         const atts = story.isEmpty ? null : story.getGlyphAtts(0);
         values['text.content'] = node.text;
         values.fill = atts ? readFill(atts.brushFill) : 'nenhum';
-        values.font = atts
-            ? { family: atts.font.familyName, weight: atts.font.weight, italic: atts.font.isItalic, height: atts.height }
-            : null;
+        values.font = atts ? readFont(atts) : null;
+        // Uma palavra a negrito ou de outra cor conta como texto alterado: escrever por cima apagava-a.
+        for (let at = atts ? story.getGlyphAttsRunEnd(0, story.length) : Infinity; at < node.text.length;) {
+            const other = story.getGlyphAtts(at), end = story.getGlyphAttsRunEnd(at, story.length);
+            if (!same([readFill(other.brushFill), readFont(other)], [values.fill, values.font])) {
+                values['text.content'] += '\n[com formatação própria]';
+                break;
+            }
+            at = end > at ? end : Infinity;
+        }
         return values;
     }
     const line = node.lineStyleInterface.lineStyle;
@@ -275,6 +285,20 @@ function findTagged(doc, key) {
 
 const findContainers = doc =>
     findTagged(doc, TAG_INSTANCE).map(({ node, tag }) => ({ node, tag, objects: managedNodes(node) }));
+
+/** Objetos do Archicad que o utilizador tirou da camada da folha. */
+function strayObjects(doc) {
+    let count = 0;
+    const visit = parent => {
+        for (const node of parent.children.toArray())
+            if (node.hasKey(TAG_OBJECT))
+                count += 1;
+            else if (!node.hasKey(TAG_INSTANCE) && node.children)
+                visit(node);
+    };
+    doc.spreads.toArray().forEach(visit);
+    return count;
+}
 
 function readState(doc, containers = findContainers(doc)) {
     return {
@@ -425,9 +449,29 @@ class Factory {
     }
 }
 
-function windingCommands(doc, node, fill) {
-    return fill?.rule === 'nonzero' && node.curvesInterface.polyCurve.curveCount > 1
+function windingCommands(doc, node, rule, count = node.curvesInterface.polyCurve.curveCount) {
+    return rule === 'nonzero' && count > 1
         ? [DocumentCommand.createSetWindingMode(Selection.create(doc, node), WindingOrder.NonZero)] : [];
+}
+
+/** Os comandos só valem na página que estiver ativa (TESTED no 3.3.4): passa para a do nó. */
+function goToSpreadOf(doc, node) {
+    let top = node;
+    while (top.parent && !doc.spreads.toArray().some(spread => spread.isSameNode(top)))
+        top = top.parent;
+    if (!doc.currentSpread.isSameNode(top) && doc.spreads.toArray().some(spread => spread.isSameNode(top)))
+        doc.executeCommand(DocumentCommand.createSetCurrentSpread(top));
+}
+
+/** Faz o trabalho e volta à página em que o utilizador estava. */
+function keepingSpread(doc, work) {
+    const spread = doc.currentSpread;
+    try {
+        return work();
+    } finally {
+        if (!doc.currentSpread.isSameNode(spread))
+            doc.executeCommand(DocumentCommand.createSetCurrentSpread(spread));
+    }
 }
 
 /** Sem intervalo, createSetText acrescenta ao texto em vez de o substituir (TESTED no 3.3.4). */
@@ -470,7 +514,8 @@ function updateCommands(factory, node, operation, applied) {
         commands.push(DocumentCommand.createTransform(selection, whole.multiply(delta).multiply(whole.inverted)));
     }
     if (geometry && !isText)
-        commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)));
+        commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)),
+            ...windingCommands(doc, node, operation.rule, geometry.commands.filter(([op]) => op === 'M').length));
     if ('text.content' in set) {
         // O texto novo herda a última formatação aplicada no Affinity, mesmo a de outro texto (TESTED
         // no 3.3.4): repõe-se a que este tinha.
@@ -485,7 +530,7 @@ function updateCommands(factory, node, operation, applied) {
             ? DocumentCommand.createFormatText(selection, StoryDelta.createBrushFill(factory.fill(set.fill)))
             : DocumentCommand.createSetBrushFill(selection, factory.fill(set.fill)));
         if (!isText)
-            commands.push(...windingCommands(doc, node, set.fill));
+            commands.push(...windingCommands(doc, node, set.fill?.rule));
     }
     if ('stroke' in set) {
         commands.push(DocumentCommand.createSetLineStyleDescriptor(selection, factory.line(set.stroke)));
@@ -510,8 +555,16 @@ function updateCommands(factory, node, operation, applied) {
     return commands;
 }
 
-const moveNode = (doc, node, target, type) =>
-    doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, node), target, type, NodeChildType.Main));
+const moveCommand = (doc, node, target, type) =>
+    DocumentCommand.createMoveNodes(Selection.create(doc, node), target, type, NodeChildType.Main);
+
+/** O nó que está diretamente na folha ou no grupo da vista: um grupo feito pelo utilizador conta inteiro. */
+function unitOf(node, container) {
+    let unit = node;
+    for (let up = node.parent; up && !up.isSameNode(container) && !up.hasKey(TAG_VIEW); up = up.parent)
+        unit = up;
+    return unit;
+}
 
 /**
  * Cria os objetos na folha ou no grupo da sua vista. O motor garante que cada vista ocupa um troço seguido da ordem de
@@ -527,12 +580,11 @@ function createObjects(factory, entry, container, nodes, created) {
     // O vizinho pode estar dentro do grupo de outra vista: nesse caso conta o grupo, não o objeto.
     const beside = (id, own) => {
         const view = viewOf.get(id), group = view && view !== own && groups.get(view.id);
-        return group?.holds.has(id) ? group.node : nodes.get(id).node;
+        return group?.holds.has(id) ? group.node : unitOf(nodes.get(id).node, container);
     };
     const settle = (node, operation, own) => {
         const target = operation.after ? beside(operation.after, own) : first && beside(existing[0].tag.id, own);
-        if (target)
-            moveNode(doc, node, target, operation.after ? NodeMoveType.After : NodeMoveType.Before);
+        return target ? [moveCommand(doc, node, target, operation.after ? NodeMoveType.After : NodeMoveType.Before)] : [];
     };
 
     for (let start = 0, end; start < created.length; start = end) {
@@ -544,11 +596,13 @@ function createObjects(factory, entry, container, nodes, created) {
         if (view && !groups.has(view.id) && !view.objects.some(id => known.has(id))) {
             const [node] = addNodes(doc, [ContainerNodeDefinition.create(view.name)], container);
             if (!fresh)
-                settle(node, run[0], view);
+                executeAll(doc, settle(node, run[0], view));
             tags.push(tagCommand(doc, node, TAG_VIEW, { id: view.id, name: view.name }));
             groups.set(view.id, { node, name: view.name, holds: new Set() });
         }
         const group = view && groups.get(view.id), inside = group && [...group.holds];
+        if (group && !fresh && !inside.length) // ficou vazio: volta ao lugar que a vista tem agora
+            executeAll(doc, settle(group.node, run[0], view));
         const added = addNodes(doc, run.map(o => factory.definition(o.source)), group ? group.node : container);
         // Nascem na posição da página; se a folha ou a vista foi movida, vão ter com ela.
         const outer = added[0].transformInterface.domainTransform;
@@ -557,17 +611,16 @@ function createObjects(factory, entry, container, nodes, created) {
         run.forEach((operation, i) => {
             nodes.set(operation.object_id, { node: added[i] });
             if (operation.source.type !== 'text')
-                winding.push(...windingCommands(doc, added[i], operation.source.fill));
+                winding.push(...windingCommands(doc, added[i], operation.source.fill?.rule));
         });
         if (!fresh)
-            run.forEach((operation, i) => {
+            executeAll(doc, run.flatMap((operation, i) => {
                 if (!group)
-                    settle(added[i], operation, null);
-                else if (operation.after && viewOf.get(operation.after) === view)
-                    moveNode(doc, added[i], nodes.get(operation.after).node, NodeMoveType.After);
-                else if (inside.length)
-                    moveNode(doc, added[i], nodes.get(inside[0]).node, NodeMoveType.Before);
-            });
+                    return settle(added[i], operation, null);
+                if (operation.after && viewOf.get(operation.after) === view)
+                    return [moveCommand(doc, added[i], unitOf(nodes.get(operation.after).node, container), NodeMoveType.After)];
+                return inside.length ? [moveCommand(doc, added[i], unitOf(nodes.get(inside[0]).node, container), NodeMoveType.Before)] : [];
+            }));
         run.forEach((operation, i) => {
             group?.holds.add(operation.object_id);
             tags.push(tagCommand(doc, added[i], TAG_OBJECT, { id: operation.object_id, hash: operation.hash, applied: readNode(added[i]) }));
@@ -577,9 +630,8 @@ function createObjects(factory, entry, container, nodes, created) {
     return tags;
 }
 
-/** `project`: a pasta tal como o Affinity a vê; numa unidade de rede o motor pode vê-la com outro nome. */
-function applyInstance(factory, plan, entry, containers, project) {
-    const { doc } = factory;
+/** Encontra a folha de um plano, ou cria-a, e marca-a como estando a meio. */
+function openInstance(doc, plan, entry, containers) {
     let container, nodes = new Map();
     if (entry.action === 'create') {
         [container] = addNodes(doc, [ContainerNodeDefinition.create(entry.name)], doc.currentSpread);
@@ -591,20 +643,34 @@ function applyInstance(factory, plan, entry, containers, project) {
         container = found[0].node;
         nodes = new Map(found[0].objects.map(o => [o.tag.id, o]));
     }
-    const operations = kind => entry.operations.filter(o => o.op === kind);
+    goToSpreadOf(doc, container);
     doc.executeCommand(tagCommand(doc, container, TAG_PENDING, { sync: plan.sync_id, created: entry.action === 'create' }));
+    return { container, nodes };
+}
 
-    // 1. Apagar.
-    const removed = operations('delete').map(o => nodes.get(o.object_id).node);
+/** `project`: a pasta tal como o Affinity a vê; numa unidade de rede o motor pode vê-la com outro nome. Devolve as marcas. */
+function applyInstance(factory, plan, entry, { container, nodes }, project) {
+    const { doc } = factory, operations = kind => entry.operations.filter(o => o.op === kind);
+    goToSpreadOf(doc, container);
+
+    // 1. Apagar. O que o utilizador tiver posto dentro (uma textura recortada pela forma) sai primeiro.
+    const gone = new Set(operations('delete').map(o => o.object_id));
+    const removed = [...gone].map(id => nodes.get(id).node);
+    const rescued = removed.flatMap(node => node.children.toArray().reverse().map(child => [child, node]));
+    executeAll(doc, rescued.map(([child, node]) => moveCommand(doc, child, node, NodeMoveType.After)));
+    if (rescued.length)
+        factory.warnings.add(`${entry.name}: ${rescued.length} objeto(s) seus estavam dentro de desenhos apagados no Archicad; ficaram soltos na folha`);
     if (removed.length)
         doc.executeCommand(DocumentCommand.createDeleteSelection(Selection.create(doc, removed)));
 
     // 2. Atualizar no mesmo nó: efeitos, máscaras e posição na pilha continuam a ser os do utilizador.
-    const tags = [];
-    for (const operation of operations('update')) {
-        const { node, tag } = nodes.get(operation.object_id);
-        const applied = { ...tag.applied };
-        executeAll(doc, updateCommands(factory, node, operation, applied));
+    // Vai tudo num só passo do histórico, que no Affinity só guarda 1024.
+    const tags = [], updates = operations('update').map(operation => {
+        const { node, tag } = nodes.get(operation.object_id), applied = { ...tag.applied };
+        return { operation, node, tag, applied, commands: updateCommands(factory, node, operation, applied) };
+    });
+    executeAll(doc, updates.flatMap(u => u.commands));
+    for (const { operation, node, tag, applied } of updates) {
         const current = readNode(node);
         for (const name of [...Object.keys(operation.set), ...(operation.reset ?? [])])
             if (name in current && !(name === 'geometry' && node.isTextNode))
@@ -614,22 +680,25 @@ function applyInstance(factory, plan, entry, containers, project) {
 
     // 3. Ordem dos que já existiam.
     if (entry.order) {
-        const current = [...nodes.keys()].filter(id => !operations('delete').some(o => o.object_id === id));
+        // O que o utilizador agrupou fica onde ele o pôs.
+        const grouped = node => !unitOf(node, container).isSameNode(node);
+        const current = [...nodes.keys()].filter(id => !gone.has(id) && !grouped(nodes.get(id).node));
         const units = new Map(); // o grupo de uma vista move-se inteiro; lá dentro ordenam-se os objetos
         for (const [id, { node, holds }] of viewGroups(container))
             holds.forEach(object => units.set(object, { key: `vista ${id}`, node }));
         const byKey = new Map([...units.values()].map(u => [u.key, u.node])), nodeOf = id => byKey.get(id) ?? nodes.get(id).node;
         for (const [ids, wanted] of orderSteps(current, entry.order, id => units.get(id)?.key))
-            for (const [id, neighbour, isBefore] of orderMoves(ids, wanted))
-                moveNode(doc, nodeOf(id), nodeOf(neighbour), isBefore ? NodeMoveType.Before : NodeMoveType.After);
+            executeAll(doc, orderMoves(ids, wanted).map(([id, neighbour, isBefore]) =>
+                moveCommand(doc, nodeOf(id), nodeOf(neighbour), isBefore ? NodeMoveType.Before : NodeMoveType.After)));
     }
 
     // 4. Criar tudo de uma vez e só mover os que não ficam no fim.
     const created = operations('create');
     if (created.length)
         tags.push(...createObjects(factory, entry, container, nodes, created));
+    const groups = viewGroups(container);
     for (const view of entry.views ?? []) { // nome novo no Archicad, se o utilizador não lhe tiver dado outro
-        const group = viewGroups(container).get(view.id);
+        const group = groups.get(view.id);
         if (group && group.name !== view.name && group.node.userDescription === group.name)
             tags.push(DocumentCommand.createSetDescription(Selection.create(doc, group.node), view.name),
                 tagCommand(doc, group.node, TAG_VIEW, { id: view.id, name: view.name }));
@@ -641,7 +710,7 @@ function applyInstance(factory, plan, entry, containers, project) {
         layout: entry.source_layout_guid, sync: plan.sync_id, project,
         ...(entry.action === 'create' && entry.views ? { views: true } : {}) }));
     tags.push(tagCommand(doc, container, TAG_PENDING, null));
-    executeAll(doc, tags);
+    return tags;
 }
 
 // --- fundo da folha ----------------------------------------------------------------------
@@ -653,6 +722,8 @@ function setBackground(doc, { node: container, objects }, sheet, visible) {
     let node = backgroundOf(container);
     if (!node && !visible)
         return;
+    touched = true;
+    goToSpreadOf(doc, container);
     if (!node) {
         const { width_mm: w, height_mm: h } = sheet;
         [node] = addNodes(doc, [new Factory(doc).definition({ type: 'path', fill: { rgba: [255, 255, 255, 255] }, stroke: null,
@@ -676,23 +747,47 @@ function backgroundActions(doc, sheets) {
     return findContainers(doc).flatMap(container => {
         const sheet = sheets.find(s => s.guid === container.tag.layout), visible = !!backgroundOf(container.node)?.isVisible;
         return sheet ? [{ label: `${visible ? 'Tirar' : 'Pôr'} o fundo branco: ${container.node.userDescription || sheetName(sheet)}`, run: () => {
-            setBackground(doc, container, sheet, !visible);
+            keepingSpread(doc, () => setBackground(doc, container, sheet, !visible));
             return [visible ? 'Fundo escondido. Se a página continuar branca, ligue o fundo transparente em Configuração do documento.'
                 : 'Fundo branco ligado.'];
         } }] : [];
     });
 }
 
-const pendingMarks = doc => findTagged(doc, TAG_PENDING).map(({ tag }) => tag);
+/** Verdadeiro se esta execução já mexeu no documento: as mensagens de erro têm de o dizer. */
+let touched = false;
+
+function pendingMarks(doc) {
+    const found = [];
+    const visit = parent => {
+        for (const node of parent.children.toArray()) {
+            const tag = readTag(node, TAG_PENDING);
+            if (tag)
+                found.push(tag);
+            else if (!node.hasKey(TAG_INSTANCE) && !node.hasKey(TAG_OBJECT) && node.children)
+                visit(node);
+        }
+    };
+    doc.spreads.toArray().forEach(visit);
+    return found;
+}
 
 /**
  * Uma sincronização são vários passos no histórico. Se o utilizador anulou só alguns, anula os que faltam;
  * sem isto, o que já estava escrito parecia trabalho dele. Devolve se teve de o fazer.
+ * `ask`: se já não se pode refazer, trabalhou depois de anular, e esse trabalho ia ser anulado também.
  */
-function finishUndo(doc) {
+function finishUndo(doc, ask = true) {
     let marks = pendingMarks(doc);
     if (!marks.length)
         return false;
+    if (ask && !doc.history.canRedo && doc.history.position > 0 && !Application.confirm(
+        'A última sincronização foi anulada só em parte, e depois disso o documento mudou.\n\n'
+        + 'Para continuar é preciso anular o resto, e o que fez a seguir também se perde.\n\n'
+        + 'OK: anular tudo até antes da sincronização.\nCancelar: não mexer. Pode copiar primeiro o seu trabalho para outro documento.',
+        'Graphic Sync'))
+        throw new Error('a última sincronização está anulada só em parte');
+    touched = true;
     while (marks.length) {
         const position = doc.history.position, last = marks;
         if (position > 0)
@@ -710,23 +805,40 @@ function finishUndo(doc) {
 function applyPlan(doc, plan, project = plan.project_directory) {
     if (plan.document_uuid !== doc.persistentUuid)
         throw new Error('o plano é de outro documento');
-    const position = doc.history.position, factory = new Factory(doc), containers = findContainers(doc);
-    try {
-        for (const entry of plan.instances) {
-            factory.images = join(project, entry.images.replace(/\//g, '\\'));
-            applyInstance(factory, plan, entry, containers, project);
+    const factory = new Factory(doc), containers = findContainers(doc);
+    keepingSpread(doc, () => {
+        const before = touched;
+        try {
+            touched = true;
+            // Todas as marcas primeiro e todas tiradas no fim: enquanto houver uma, sabe-se que é preciso anular.
+            const opened = plan.instances.map(entry => openInstance(doc, plan, entry, containers));
+            const tags = plan.instances.map((entry, i) => {
+                factory.images = join(project, entry.images.replace(/\//g, '\\'));
+                return applyInstance(factory, plan, entry, opened[i], project);
+            });
+            tags.forEach((commands, i) => {
+                goToSpreadOf(doc, opened[i].container);
+                executeAll(doc, commands);
+            });
+        } catch (error) {
+            // Pela marca e não pela posição: com o histórico cheio, as posições já não são as mesmas.
+            finishUndo(doc, false);
+            touched = before;
+            throw error;
         }
-    } catch (error) {
-        doc.history.position = position;
-        throw error;
-    }
+    });
     return [...factory.warnings];
 }
 
 /** Dá identidade própria a cópias, que nascem com o ID do original. */
 function registerCopies(doc, containers) {
-    executeAll(doc, containers.map(({ node, tag }) =>
-        tagCommand(doc, node, TAG_INSTANCE, { ...tag, id: randomId(), from: tag.id })));
+    touched = true;
+    keepingSpread(doc, () => {
+        for (const { node, tag } of containers) {
+            goToSpreadOf(doc, node);
+            doc.executeCommand(tagCommand(doc, node, TAG_INSTANCE, { ...tag, id: randomId(), from: tag.id }));
+        }
+    });
     return containers.length;
 }
 
@@ -813,7 +925,7 @@ function askOk(project, request) {
     const answer = ask(project, request);
     if (answer.error) {
         const error = new Error(answer.error.message);
-        error.code = answer.error.code;
+        Object.assign(error, { code: answer.error.code, instances: answer.error.instances ?? [] });
         throw error;
     }
     return answer;
@@ -832,7 +944,10 @@ function reachable(path) {
 }
 
 /** Pasta de trabalho do motor: <utilizador>\GraphicSync, mesmo que a Área de Trabalho esteja no OneDrive. */
-function hubFolder(desktop) {
+function hubFolder(desktop, roots = []) {
+    const allowed = roots.find(root => /[\\/]GraphicSync[\\/]?$/i.test(root)); // com a Área de Trabalho noutro disco
+    if (allowed)
+        return allowed.replace(/[\\/]$/, '');
     const home = /^[a-z]:\\[^\\]+\\[^\\]+/i.exec(desktop);
     return home ? join(home[0], 'GraphicSync') : null;
 }
@@ -851,11 +966,11 @@ function chooseProject() {
 }
 
 /** Folhas que se podem colocar, cada uma com o seu projeto. null se o utilizador desistir. */
-function availableSheets() {
-    const hub = hubFolder(Application.userDesktopPath), path = hub && join(hub, 'folhas.json');
+function availableSheets(ask = true) {
+    const hub = hubFolder(Application.userDesktopPath, Environment.fileSystemRoots?.map(String)), path = hub && join(hub, 'folhas.json');
     const sheets = path && reachable(path)
         ? readJson(path).projects.flatMap(p => p.layouts.map(l => ({ ...l, project: p.folder }))) : [];
-    if (sheets.length)
+    if (sheets.length || !ask)
         return sheets;
     const project = chooseProject();
     return project && sheetsOf(project);
@@ -872,9 +987,11 @@ function linkedProject(containers) {
     if (!folders.length)
         return null;
     const found = folders.find(folder => reachable(join(folder, 'graphicsync.manifest.json')));
-    if (!found)
+    // A pasta pode ter mudado de nome: o projeto é o que tiver estas folhas.
+    const moved = !found && availableSheets(false).find(s => containers.some(c => c.tag.layout === s.guid));
+    if (!found && !moved)
         throw new Error(`a pasta deste projeto já não existe:\n${folders[0]}`);
-    return found;
+    return found || moved.project;
 }
 
 function describePlan(plan) {
@@ -897,19 +1014,36 @@ function describePlan(plan) {
 /** Pede um plano (ou, com `action` = 'preview', as imagens do que ele mudaria). null se o utilizador desistir. */
 function requestPlan(doc, project, place, action = 'plan') {
     finishUndo(doc);
-    const request = change => ({ action, place, document_change: change, state: readState(doc) });
-    try {
-        return askOk(project, request(null));
-    } catch (error) {
-        if (error.code !== 'document_path_changed')
+    const known = new Set(findContainers(doc).map(c => c.tag.id)), copied = () => findContainers(doc).some(c => !known.has(c.tag.id));
+    let change = null, tries = 0;
+    for (;;) {
+        try {
+            return askOk(project, { action, place, document_change: change, state: readState(doc) });
+        } catch (error) {
+            if (error.code === 'document_path_changed' && !change) {
+                if (Application.confirm('Este documento tem outro nome ou outra pasta desde a última sincronização.\n\n'
+                    + 'É o MESMO documento, movido ou com nome novo?', 'Graphic Sync')) {
+                    change = 'moved';
+                    continue;
+                }
+                if (!Application.confirm('Então é uma CÓPIA, que passa a ser sincronizada em separado?', 'Graphic Sync'))
+                    return null;
+                change = 'copied';
+                registerCopies(doc, findContainers(doc));
+                continue;
+            }
+            const elsewhere = error.code === 'instance_elsewhere'
+                && findContainers(doc).filter(c => error.instances.includes(c.tag.id));
+            if (elsewhere?.length && (tries += 1) < 20) {
+                if (!Application.confirm(`${sentence(error.message)}\n\nPassa a ser sincronizada em separado?`, 'Graphic Sync'))
+                    return null;
+                registerCopies(doc, elsewhere);
+                continue;
+            }
+            while (doc.history.canUndo && copied()) // o motor não chegou a conhecê-las: voltam a ter o ID do original
+                doc.undo();
             throw error;
-        if (Application.confirm('Este documento tem outro nome ou outra pasta desde a última sincronização.\n\n'
-            + 'É o MESMO documento, movido ou com nome novo?', 'Graphic Sync'))
-            return askOk(project, request('moved'));
-        if (!Application.confirm('Então é uma CÓPIA, que passa a ser sincronizada em separado?', 'Graphic Sync'))
-            return null;
-        registerCopies(doc, findContainers(doc));
-        return askOk(project, request('copied'));
+        }
     }
 }
 
@@ -941,14 +1075,16 @@ function place(doc, sheet, background = !doc) {
     reachable(join(sheet.project, 'graphicsync.manifest.json')); // um projeto do Add-On fica ao lado do .pln
     if (Date.now() - lastBeat(sheet.project) > ENGINE_LOST_MS) // antes de criar um documento que ficaria vazio
         throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
-    const target = doc ?? newDocument(sheet), plan = requestPlan(target, sheet.project, [sheet.guid])?.plan;
-    if (!plan)
+    const target = doc ?? newDocument(sheet), answer = requestPlan(target, sheet.project, [sheet.guid])?.plan;
+    if (!answer)
         return null;
+    // O plano também traz o que mudou nas folhas já colocadas; aqui só se pediu para colocar.
+    const plan = { ...answer, instances: answer.instances.filter(i => i.action === 'create') };
     const lines = carryOut(target, sheet.project, plan);
     const ids = plan.instances.map(i => i.destination_instance_id);
     try {
         findContainers(target).filter(c => ids.includes(c.tag.id) && c.tag.layout === sheet.guid)
-            .forEach(c => setBackground(target, c, sheet, background));
+            .forEach(c => keepingSpread(target, () => setBackground(target, c, sheet, background)));
     } catch (error) {
         lines.push(`A folha foi colocada, mas sem o fundo (${error.message}).`);
     }
@@ -1034,7 +1170,9 @@ function update(doc, project) {
                 throw new Error('selecione primeiro a cópia, no painel Camadas');
             return [`${registerCopies(doc, containers)} cópia(s) registada(s). Já podem ser atualizadas em separado.`];
         } });
-    const chosen = choose([...(changes ? [] : ['Está tudo em dia.']), ...describePlan(plan).filter(Boolean)],
+    const stray = strayObjects(doc), quiet = !changes && !plan.conflicts.length && !plan.warnings.length;
+    const chosen = choose([...(quiet ? ['Está tudo em dia.'] : changes ? [] : ['Não há nada para atualizar.']), ...describePlan(plan).filter(Boolean),
+        ...(stray ? [`${stray} objeto(s) do Archicad estão fora da camada da folha: não são atualizados.`] : [])],
         [{ label: 'Ação:', options: actions.map(a => a.label) }]);
     return chosen && actions[chosen[0]].run();
 }
@@ -1042,6 +1180,7 @@ function update(doc, project) {
 const sentence = text => `${text[0].toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
 
 function main() {
+    touched = false;
     try {
         const doc = Document.current;
         if (doc && /[\\/]affinity[\\/]preview[\\/]/i.test(doc.path || ''))
@@ -1052,7 +1191,7 @@ function main() {
             Application.alert(lines.join('\n'), 'Graphic Sync');
     } catch (error) {
         console.error(error.stack || String(error));
-        Application.alert(`Nada foi alterado no documento.\n\n${sentence(error.message || String(error))}`, 'Graphic Sync');
+        Application.alert(`${touched ? 'Não ficou tudo feito. Se precisar, use Ctrl+Z.' : 'Nada foi alterado no documento.'}\n\n${sentence(error.message || String(error))}`, 'Graphic Sync');
     }
 }
 
@@ -1061,4 +1200,4 @@ if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
     module.exports = { main, applyPlan, backgroundOf, commonMatrix, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-        hubFolder, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, viewGroups };
+        hubFolder, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, strayObjects, viewGroups };

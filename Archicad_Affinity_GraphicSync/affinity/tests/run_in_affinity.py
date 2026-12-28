@@ -410,6 +410,96 @@ def views(session):
     check("título continua no grupo", tree() == [1, ["Minha vista", 6], ["Corte B", 5], 1] and s.plan()["instances"] == [], str(tree()))
 
 
+def guards(session):
+    """O que protege o trabalho do utilizador em casos menos comuns."""
+    s, check = session, session.check
+    mine = """const builder = CurveBuilder.create(); builder.beginXY(50, 50); builder.lineToXY(900, 400);
+        const poly = PolyCurve.create(); poly.addCurve(builder.createCurve());
+        const red = FillDescriptor.createSolid(Colour.createRGBA8({r: 255, g: 0, b: 0, alpha: 255}), BlendMode.Normal);
+        const put = (target, name) => { const add = AddChildNodesCommandBuilder.create(); add.setInsertionTarget(target);
+            const line = PolyCurveNodeDefinition.create(poly, FillDescriptor.createNone(), red, LineStyleDescriptor.createDefault(9), FillDescriptor.createNone());
+            line.userDescription = name; add.addNode(line); doc.executeCommand(add.createCommand(false, NodeChildType.Main)); };
+        const names = () => { const found = []; const visit = n => { if (/^MEU/.test(n.userDescription)) found.push(n.userDescription);
+            n.children?.toArray().forEach(visit); }; doc.spreads.toArray().forEach(visit); return found.join(); };"""
+    square = "0.2 0.4 0.8 rg 100 400 80 60 re f"
+    s.js(NEW_DOCUMENT)
+    s.publish(samples.HATCH, samples.WALL, samples.label("Cozinha"), square)
+    s.sync(place=[s.layout])
+    wall, label = s.id_of(index=1), s.id_of("Cozinha")
+
+    # Uma textura dentro de uma forma que o Archicad apaga; outra que passa de um contorno para dois sobrepostos.
+    s.js(NODE + mine + f"put(find('{wall}'), 'MEU 1'); put(find('{wall}'), 'MEU 2');")
+    data = s.publish(samples.HATCH, samples.label("Cozinha"), "0.2 0.4 0.8 rg 100 400 80 60 re 120 410 40 30 re f")
+    s.sync()
+    check("o que está dentro de um desenho apagado fica", s.js(NODE + mine + "return names();") == "MEU 1,MEU 2", str(s.warnings))
+    s.js(NODE + "for (const n of all[0].node.children.toArray()) if (/^MEU/.test(n.userDescription))"
+                " doc.executeCommand(DocumentCommand.createDeleteSelection(Selection.create(doc, n)));")
+    difference = image_difference(data, s.image())
+    check("contornos sobrepostos não abrem buracos", difference < 0.0005, f"{difference:.3%}")
+
+    # Uma palavra a vermelho no meio de um texto que muda no Archicad: decide o utilizador.
+    s.js(NODE + mine + f"""const n = find('{label}'), r = n.storyInterface.storyRange; r.begin = 2; r.end = 5;
+        const pick = Selection.create(doc, n); pick.addSubSelectionForNode(n, TextSelection.create([r]));
+        doc.executeCommand(DocumentCommand.createFormatText(pick, StoryDelta.createBrushFill(red)));""")
+    s.publish(samples.HATCH, samples.label("Sala"), "0.2 0.4 0.8 rg 100 400 80 60 re 120 410 40 30 re f")
+    plan = s.plan()
+    check("formatação parcial é uma decisão", [c["property"] for c in plan["conflicts"]] == ["text.content"], str(plan["conflicts"])[:200])
+    planning.resolve_conflict(s.project, s.state()["instances"][0]["destination_instance_id"], label, "source")
+    s.sync()
+    check("e aceita-se a do Archicad", s.js(NODE + f"return find('{label}').text;") == "Sala" and not s.plan()["instances"])
+
+    # Outra página ativa, e um erro a meio: não muda nada e volta-se à mesma página.
+    s.js("""const doc = Document.current; doc.executeCommand(DocumentCommand.createAddPages(0, true, 1));
+        doc.executeCommand(DocumentCommand.createSetCurrentSpread(doc.spreads.toArray()[1]));""")
+    s.publish(samples.HATCH, samples.WALL, samples.label("Quarto"), square)
+    plan, before = s.plan(), json.dumps(s.state()["instances"])
+    broken = json.loads(json.dumps(plan))
+    broken["instances"][0]["operations"].append({"op": "create", "object_id": "x", "hash": "x", "after": None,
+                                                 "source": {"type": "text"}})
+    failed = s.js(f"try {{ G.applyPlan(Document.current, {json.dumps(broken)}, 'C:'); return 'passou'; }} catch (error) {{ return 'falhou'; }}")
+    check("erro a meio não deixa nada", failed == "falhou" and json.dumps(s.state()["instances"]) == before)
+    s.apply(plan)
+    planning.confirm_plan(s.project, s.state())
+    check("atualizar com outra página ativa", s.plan()["instances"] == [] and s.js(
+        "const doc = Document.current; return doc.currentSpread.isSameNode(doc.spreads.toArray()[1]);"))
+    s.js("const doc = Document.current; const [c] = G.findContainers(doc);"
+         "G.setBackground(doc, c, { width_mm: 297, height_mm: 210 }, true);")
+    check("fundo com outra página ativa", s.js(NODE + "return !!G.backgroundOf(all[0].node);"))
+
+    # Anular em parte e trabalhar a seguir: pergunta antes de anular o trabalho.
+    s.publish(samples.HATCH, samples.WALL, samples.label("Sótão"), square, "0 0 1 RG 2 w 120 120 m 280 120 l S")
+    s.apply(s.plan())
+    s.js("const doc = Document.current; doc.undo(); doc.undo();")
+    s.js(NODE + mine + "put(doc.currentSpread, 'MEU 3');")
+    answer = s.js(NODE + mine + """const confirm = Application.confirm; let asked = 0;
+        Object.defineProperty(Application, 'confirm', { configurable: true, value: () => { asked += 1; return false; } });
+        let error = ''; try { G.finishUndo(doc); } catch (e) { error = e.message; }
+        Object.defineProperty(Application, 'confirm', { configurable: true, value: confirm }); return [asked, error, names()];""")
+    check("trabalho feito depois de anular não se perde sem perguntar", answer[0] == 1 and "MEU 3" in answer[2], str(answer))
+    s.js("G.finishUndo(Document.current, false);")
+    check("anulado até ao fim", not s.js("return G.readState(Document.current).instances[0].objects.some(o => Object.keys(o.changed).length);"))
+
+    # Muitos objetos: poucos passos no histórico, que só guarda 1024.
+    many = [f"0 G 1 w {50 + i % 40 * 15} {100 + i // 40 * 12} m {60 + i % 40 * 15} {100 + i // 40 * 12} l S" for i in range(600)]
+    s.publish(*many)
+    s.sync()
+    moved = [line.replace("0 G", "1 0 0 RG") for line in reversed(many)]
+    s.publish(*moved)
+    start = s.js("return Document.current.history.position;")
+    s.sync()
+    steps = s.js("return Document.current.history.position;") - start
+    check("poucos passos no histórico", 0 < steps < 30 and s.plan()["instances"] == [], f"{steps} passos")
+
+    # Grupo do utilizador: a ordem nova do Archicad não lhe tira objetos.
+    s.js(NODE + """const g = addNodes(doc, [ContainerNodeDefinition.create('GRUPO')], all[0].node)[0], pick = all[0].objects.slice(3, 6).map(o => o.node);
+        moveNode = (node, target, type) => doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, node), target, type, NodeChildType.Main));
+        moveNode(g, pick[2], NodeMoveType.After); pick.forEach(node => moveNode(node, g, NodeMoveType.Inside));""".replace("moveNode = (", "const moveNode = ("))
+    s.publish(*reversed(moved))
+    plan = s.sync()
+    held = s.js(NODE + "return all[0].node.children.toArray().filter(n => n.userDescription === 'GRUPO').map(n => n.children.toArray().length);")
+    check("grupo do utilizador fica inteiro", held == [3] and plan["instances"][0]["order"] and s.plan()["instances"] == [], str(held))
+
+
 def exchange(session):
     """O script inteiro, com o motor a correr ao lado. Só as janelas são simuladas."""
     s, check = session, session.check
@@ -574,14 +664,14 @@ def real(session, pdf, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "texts", "moved", "views", "exchange", "pictures", "stress"))
+    parser.add_argument("--only", choices=("cycle", "texts", "moved", "views", "guards", "exchange", "pictures", "stress"))
     parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
     parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("views", views), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
+    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("views", views), ("guards", guards), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
     if args.pdf:
         tests = [("real", lambda s: real(s, args.pdf, args.revision))]
     for name, test in tests:
