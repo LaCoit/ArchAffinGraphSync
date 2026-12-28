@@ -14,7 +14,7 @@ Cada fase termina com evidência, testes reproduzíveis e decisão. Não avança
 | 5 e 6 Uma instância, cópias ligadas | Passou no Affinity real, em Wine |
 | 7 Robustez | Parcial: cópias de segurança, recuperação, conflitos por linha de comandos |
 | 8 Drawings | Por fazer |
-| 9 Distribuição | Registo na Graphisoft e pacote para Windows feitos. Por fazer: licença do código e instalador |
+| 9 Distribuição | Registo na Graphisoft e pacote para Windows feitos. Código com licença MIT. O programa é um único `.exe`, sem instalador |
 
 ## Fase 0 — Baseline e ambiente
 

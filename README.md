@@ -8,4 +8,8 @@ Ponte de sincronização 2D, manual e controlada, entre Layouts do Archicad 30 e
 - [Roadmap](Archicad_Affinity_GraphicSync/docs/05_ROADMAP_FASE_A_FASE.md)
 - [Alterações](Archicad_Affinity_GraphicSync/CHANGELOG.md)
 
+## Licença
+
+[MIT](LICENSE), © 2026 LaCoit. O `GraphicSync.exe` traz componentes de outros autores; as licenças deles acompanham cada versão em `LICENCAS-DE-TERCEIROS.txt`. O Add-On usa a API do Archicad, sujeita aos termos da Graphisoft.
+
 Projeto independente, sem ligação à Graphisoft nem à Canva/Affinity.

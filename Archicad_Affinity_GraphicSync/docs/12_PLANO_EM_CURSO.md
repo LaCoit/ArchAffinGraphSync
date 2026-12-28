@@ -22,4 +22,4 @@ Enviar um pacote ao utilizador no fim de cada fase.
 ## Ideias do utilizador para depois (28-12-2026, por decidir)
 - **Escolher o destino: Affinity ou Photoshop.** O destino seria escolhido por projeto. O motor e o Add-On servem para os dois; seria preciso um plugin próprio para o Photoshop. Primeiro passo: um ensaio pequeno no Photoshop.
 - **Fundo branco ou transparente:** feito na 0.12.0 (ADR-027).
-- **Um grupo por vista do Archicad:** feito na 0.13.0 (ADR-028). Por fazer, se fizer falta: levar o título do desenho com a vista.
+- **Um grupo por vista do Archicad:** feito na 0.13.0 (ADR-028). O título anda com a vista desde a 0.14.0.

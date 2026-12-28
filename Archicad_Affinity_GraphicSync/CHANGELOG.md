@@ -110,3 +110,8 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 - Cada vista do Archicad é um grupo com o nome dela no painel Camadas. Os objetos novos entram no grupo certo, mesmo que o tenha movido (ADR-028).
 - Só para folhas enviadas pelo Add-On desta versão. As folhas já colocadas no Affinity ficam como estão.
 - Guia: instalação limpa.
+
+## 0.14.0 — 28-12-2026
+- O título de cada desenho entra no grupo da sua vista e anda com ela.
+- Corrigido: resolver objetos ambíguos desfazia a atribuição às vistas até ao envio seguinte.
+- Licença MIT. As licenças dos componentes acompanham cada versão.

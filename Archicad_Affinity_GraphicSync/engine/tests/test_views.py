@@ -1,7 +1,7 @@
 import unittest
 
 from graphicsync.validation import validate
-from graphicsync.views import assign, clean
+from graphicsync.views import arrange, assign, clean
 from tests import samples
 from tests.test_sync import LAYOUT, SyncCase
 
@@ -41,6 +41,45 @@ class AssignTests(unittest.TestCase):
         self.assertEqual(clean("nada"), [])
         same = [v["name"] for v in clean([view("Corte", 0, 0, 1, 1), {**view("Corte", 0, 0, 2, 2), "guid": "outro"}])]
         self.assertEqual(same, ["Corte", "Corte (2)"])
+
+
+def text(content, *bounds):
+    return {"bounds": list(bounds), "text": content}
+
+
+class TitleTests(unittest.TestCase):
+    VIEWS = clean([view("Corte", 0, 0, 100, 100), {**view("Corte", 120, 0, 220, 100), "guid": "b"}])
+
+    def setUp(self):
+        self.drawn = [{"bounds": box(10, 10)}] * 3 + [{"bounds": box(130, 10)}] * 3
+        self.first = [{"bounds": [0, 113, 100, 113.2]}, text("1.", 1, 109, 4, 112), text("Corte", 45, 109, 55, 112)]
+        self.second = [{"bounds": [120, 113, 220, 113.2]}, text("Corte", 165, 109, 175, 112), text("1:100", 208, 109, 219, 112)]
+        self.stamp = [text("Corte", 230, 180, 240, 184), text("Notas", 20, 180, 60, 184)]
+
+    def test_titles_join_their_view(self):
+        order, owners = arrange(self.drawn + self.first + self.second + self.stamp, self.VIEWS)
+        self.assertEqual(order, [0, 1, 2, 6, 7, 8, 3, 4, 5, 9, 10, 11, 12, 13])
+        self.assertEqual(owners, ["corte"] * 3 + ["b"] * 3 + ["corte"] * 3 + ["b"] * 3 + [None] * 2)
+
+    def test_repeating_changes_nothing(self):
+        items = self.drawn + self.first + self.second + self.stamp
+        order, owners = arrange(items, self.VIEWS)
+        again, same = arrange([items[i] for i in order], self.VIEWS)
+        self.assertEqual((again, same), (list(range(len(items))), [owners[i] for i in order]))
+
+    def test_covered_title_stays_where_it_was(self):
+        note = [{"bounds": [40, 105, 60, 120]}, {"bounds": [250, 190, 260, 200]}]
+        order, owners = arrange(self.drawn + note + self.first, self.VIEWS)
+        self.assertEqual((order, owners[-3:]), (list(range(11)), [None] * 3))
+
+    def test_exact_name_wins(self):
+        views = clean([view("1. Piso", 0, 0, 100, 100)])
+        _, owners = arrange(self.drawn[:3] + [text("11. Piso", 40, 103, 60, 106), self.stamp[1], text("1. Piso", 40, 109, 60, 112)], views)
+        self.assertEqual(owners[3:], [None, None, "1. piso"])
+
+    def test_far_text_with_the_same_name_is_not_a_title(self):
+        _, owners = arrange(self.drawn + self.stamp + [text("Corte", 20, 160, 40, 164)], self.VIEWS)
+        self.assertEqual(owners[-3:], [None] * 3)
 
 
 class ViewPlanTests(SyncCase):

@@ -3,13 +3,19 @@
 O PDF não diz que vista desenhou o quê. O Add-On envia o nome e a moldura de cada uma, e o Archicad pinta-as uma a
 seguir à outra: procura-se a divisão da ordem de pintura em troços seguidos que melhor respeita as molduras. Um grupo
 é sempre um troço seguido, por isso agrupar nunca muda o que se vê. O que fica de fora é da folha (carimbo, textos).
+
+Os títulos dos desenhos são pintados no fim de tudo. Passam para junto da sua vista só se nada pintado pelo meio lhes tocar.
 """
 import math
+import re
 
 TOLERANCE_MM = 1.0
 OUTSIDE = 1.0   # estar numa vista cuja moldura não contém o objeto
 LOOSE = 0.6     # ficar solto apesar de caber numa vista
 LARGER = 0.05   # caber também numa vista mais pequena, posta por cima
+TITLE_GAP_MM = 40.0    # do título à moldura
+TITLE_HEIGHT_MM = 15.0  # do nome às outras peças do título, para cima e para baixo
+TITLE_SIDE_MM = 5.0    # o que o título pode passar dos lados da moldura
 
 
 def clean(drawings):
@@ -75,6 +81,72 @@ def paint_order(boxes, views):
     return sorted(found, key=lambda v: places[v["view_id"]][len(places[v["view_id"]]) // 2])
 
 
+def plain(text):
+    return " ".join(str(text or "").split()).casefold()
+
+
+def titles(items, owners, views):
+    """Para cada vista, o troço (início, fim) de objetos soltos que forma o título dela."""
+    found, used = {}, set()
+    for view in views:
+        if view["view_id"] not in owners:
+            continue
+        left, top, right, bottom = view["bounds_mm"]
+        # "Corte (2)" pode ser o nome dado por clean() à segunda vista chamada "Corte".
+        names = {plain(view["name"]), plain(re.sub(r" \(\d+\)$", "", view["name"]))}
+
+        def near(box, low, high):
+            return left - TITLE_SIDE_MM <= box[0] and box[2] <= right + TITLE_SIDE_MM and low <= box[1] and box[3] <= high
+
+        def distance(box):
+            return max(box[1] - bottom, top - box[3])
+
+        anchors = [i for i, item in enumerate(items) if owners[i] is None and i not in used and item.get("text")
+                   and any(name in plain(item["text"]) for name in names)
+                   and near(item["bounds"], -math.inf, math.inf) and -TOLERANCE_MM <= distance(item["bounds"]) <= TITLE_GAP_MM]
+        if not anchors:
+            continue
+        anchor = min(anchors, key=lambda i: (plain(items[i]["text"]) not in names, distance(items[i]["bounds"])))
+        box = items[anchor]["bounds"]
+
+        def belongs(i):
+            return (0 <= i < len(items) and owners[i] is None and i not in used
+                    and near(items[i]["bounds"], box[1] - TITLE_HEIGHT_MM, box[3] + TITLE_HEIGHT_MM)
+                    and distance(items[i]["bounds"]) >= -TOLERANCE_MM)
+        start, end = anchor, anchor + 1
+        while belongs(start - 1):
+            start -= 1
+        while belongs(end):
+            end += 1
+        used.update(range(start, end))
+        found[view["view_id"]] = (start, end)
+    return found
+
+
+def touch(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def arrange(items, views):
+    """(ordem, donos): os índices de `items` pela nova ordem de pintura e a vista de cada um, já com os títulos."""
+    owners = assign([item["bounds"] for item in items], views)
+    order = list(range(len(items)))
+    for view, (start, end) in titles(items, owners, views).items():
+        title = list(range(start, end))
+        places = [k for k, i in enumerate(order) if owners[i] == view]
+        first, after = places[0], places[-1] + 1
+        now = order.index(start)
+        between = order[after:now] if now >= after else order[now + len(title):first]
+        if any(touch(items[i]["bounds"], items[k]["bounds"]) for i in title for k in between):
+            continue
+        rest = order[:now] + order[now + len(title):]
+        target = after if now >= after else first - len(title)
+        order = rest[:target] + title + rest[target:]
+        for i in title:
+            owners[i] = view
+    return order, owners
+
+
 def area(box):
     return (box[2] - box[0]) * (box[3] - box[1])
 
@@ -92,5 +164,9 @@ def update_layout(project, layout, drawings):
     for item in objects:
         item["source_view_id"] = None
     rows = [o for o in objects if o["status"] not in ("removed", "unresolved")]
-    for row, view in zip(rows, assign([o["source_properties"]["bounds"] for o in rows], layout.get("views", []))):
-        row["source_view_id"] = view
+    contents = [o["source_properties"] for o in rows]
+    order, owners = arrange(contents, layout.get("views", []))
+    places = [content["z"] for content in contents]
+    for place, index in zip(places, order):
+        contents[index]["z"] = place
+        rows[index]["source_view_id"] = owners[index]

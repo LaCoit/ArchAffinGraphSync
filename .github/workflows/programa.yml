@@ -58,6 +58,8 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed --name GraphicSync --add-data "extra;extra" --collect-all pypdfium2 --collect-all pypdfium2_raw --collect-all pikepdf --collect-data graphicsync --exclude-module PIL._avif --exclude-module numpy start.py
           if ($LASTEXITCODE) { exit 1 }
           Get-Item dist/GraphicSync.exe | Format-List Name, Length
+          python tools/licencas.py dist/LICENCAS-DE-TERCEIROS.txt
+          if ($LASTEXITCODE) { exit 1 }
       - name: Abrir o programa e ler um PDF
         run: |
           $ErrorActionPreference = 'Stop'
@@ -113,5 +115,5 @@ jobs:
           $versao = '${{ github.ref_name }}'.Substring(1)
           if (-not (Select-String -Quiet -SimpleMatch "version = `"$versao`"" engine/pyproject.toml)) { throw 'a etiqueta não é a versão do programa' }
           python -c "import re, sys; from pathlib import Path; t = Path('CHANGELOG.md').read_text(encoding='utf-8'); m = re.search(r'^## ' + re.escape(sys.argv[1]) + r' .*?\n(.*?)(?=^## |\Z)', t, re.S | re.M); Path('notas.md').write_text(m[1].strip(), encoding='utf-8')" $versao
-          gh release create '${{ github.ref_name }}' dist/GraphicSync.exe --title "Graphic Sync $versao" --notes-file notas.md
+          gh release create '${{ github.ref_name }}' dist/GraphicSync.exe dist/LICENCAS-DE-TERCEIROS.txt --title "Graphic Sync $versao" --notes-file notas.md
           if ($LASTEXITCODE) { exit 1 }

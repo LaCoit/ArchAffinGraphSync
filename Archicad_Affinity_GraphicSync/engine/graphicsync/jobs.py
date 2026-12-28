@@ -234,6 +234,7 @@ def accept_ambiguous(project, guid):
         raise GraphicSyncError("still_ambiguous", "A resolução não foi possível.")
     project.manifest["objects"] = [
         o for o in project.manifest["objects"] if o["source_layout_guid"] != guid] + rows
+    views.update_layout(project, layout, None)
     project.save_images(guid, scene["images"])
     project.save_revisions(guid, {o["source_hash"]: o["source_properties"] for o in rows})
     project.save()
