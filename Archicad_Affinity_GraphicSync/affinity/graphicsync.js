@@ -552,7 +552,7 @@ function createObjects(factory, entry, container, nodes, created) {
         const added = addNodes(doc, run.map(o => factory.definition(o.source)), group ? group.node : container);
         // Nascem na posição da página; se a folha ou a vista foi movida, vão ter com ela.
         const outer = added[0].transformInterface.domainTransform;
-        if (!same(matrixOf(outer), [1, 0, 0, 0, 1, 0]))
+        if (matrixOf(outer).some((v, i) => v !== (i % 4 ? 0 : 1)))
             doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, added), outer));
         run.forEach((operation, i) => {
             nodes.set(operation.object_id, { node: added[i] });
