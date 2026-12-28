@@ -8,6 +8,13 @@
 
 namespace GraphicSync {
 
+// Um desenho (vista) colocado no Layout. Moldura em mm, com a origem no canto superior esquerdo da folha.
+struct PlacedDrawing {
+	std::string	guid;
+	std::string	name;
+	double		left = 0.0, top = 0.0, right = 0.0, bottom = 0.0;
+};
+
 struct PublishedLayout {
 	std::string	sourceLayoutGuid;
 	std::string	publisherItemGuid;
@@ -16,6 +23,7 @@ struct PublishedLayout {
 	double		pageWidthMm = 0.0;
 	double		pageHeightMm = 0.0;
 	std::string	outputFile;				// relativo a stagingDirectory, com '/'
+	std::vector<PlacedDrawing>	drawings;		// só servem para agrupar; pode faltar algum
 };
 
 struct Job {

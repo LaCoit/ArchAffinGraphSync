@@ -219,7 +219,16 @@ std::string SerializeJob (const Job& job)
 		json += "      \"source_layout_name\": " + Quoted (layout.sourceLayoutName) + ",\n";
 		json += "      \"page_width_mm\": " + FormatMillimetres (layout.pageWidthMm) + ",\n";
 		json += "      \"page_height_mm\": " + FormatMillimetres (layout.pageHeightMm) + ",\n";
-		json += "      \"output_file\": " + Quoted (layout.outputFile) + "\n";
+		json += "      \"output_file\": " + Quoted (layout.outputFile) + ",\n";
+		json += "      \"drawings\": [";
+		for (size_t k = 0; k < layout.drawings.size (); ++k) {
+			const PlacedDrawing& drawing = layout.drawings[k];
+			json += k == 0 ? "\n" : ",\n";
+			json += "        { \"guid\": " + Quoted (drawing.guid) + ", \"name\": " + Quoted (drawing.name) + ", \"bounds_mm\": ["
+				+ FormatMillimetres (drawing.left) + ", " + FormatMillimetres (drawing.top) + ", "
+				+ FormatMillimetres (drawing.right) + ", " + FormatMillimetres (drawing.bottom) + "] }";
+		}
+		json += layout.drawings.empty () ? "]\n" : "\n      ]\n";
 		json += "    }";
 	}
 	json += job.publishedLayouts.empty () ? "]\n" : "\n  ]\n";

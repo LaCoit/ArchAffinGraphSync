@@ -245,7 +245,8 @@ void ReadLayoutData (LayoutItem& layout, Report& report)
 	layout.data.sourceLayoutName = LayoutNameWithoutId (ToUtf8 (GS::UniString (info.layoutName)), layout.data.sourceLayoutId);
 
 	report.Add ("layout " + layout.data.sourceLayoutGuid + " \"" + layout.Label () + "\" "
-		+ FormatMillimetres (info.sizeX) + "x" + FormatMillimetres (info.sizeY) + " mm, layoutPageNumber=" + std::to_string (info.layoutPageNumber));
+		+ FormatMillimetres (info.sizeX) + "x" + FormatMillimetres (info.sizeY) + " mm, margens " + FormatMillimetres (info.leftMargin) + " " + FormatMillimetres (info.topMargin) + " " + FormatMillimetres (info.rightMargin) + " "
+		+ FormatMillimetres (info.bottomMargin) + ", layoutPageNumber=" + std::to_string (info.layoutPageNumber));
 }
 
 
@@ -318,6 +319,49 @@ public:
 private:
 	API_DatabaseInfo original = {};
 };
+
+
+// Nome e moldura dos desenhos do Layout ativo, para o motor os agrupar. Falhar aqui não impede a publicação.
+void ReadDrawings (LayoutItem& layout, Report& report)
+{
+	GS::Array<API_Guid> drawings;
+	if (ACAPI_Element_GetElemList (API_DrawingID, &drawings) != NoError)
+		return;
+	for (const API_Guid& guid : drawings) {
+		API_Element element = {};
+		element.header.guid = guid;
+		if (ACAPI_Element_Get (&element) != NoError)
+			continue;
+		Int32 status = -1;
+		if (ACAPI_Drawing_CheckDrawingStatus (&guid, &status) == APIERR_BADINDEX)
+			continue;		// do Master Layout: faz parte do carimbo
+
+		std::string name;
+		API_DrawingLinkInfo link = {};
+		if (ACAPI_Drawing_GetDrawingLink (&guid, &link) == NoError) {
+			name = ToUtf8 (GS::UniString (link.name, CC_UTF8));
+			delete link.linkPath;
+			if (link.viewPath != nullptr)
+				BMKillPtr (&link.viewPath);
+		}
+		const API_Box& box = element.drawing.bounds;
+		PlacedDrawing drawing;
+		drawing.guid = ToGuidText (guid);
+		drawing.name = name;
+		drawing.left = box.xMin * 1000.0;
+		drawing.right = box.xMax * 1000.0;
+		drawing.top = layout.data.pageHeightMm - box.yMax * 1000.0;
+		drawing.bottom = layout.data.pageHeightMm - box.yMin * 1000.0;
+		API_Box3D full = {};
+		ACAPI_Element_CalcBounds (&element.header, &full);
+		const auto mm = [] (double metres) { return FormatMillimetres (metres * 1000.0) + " "; };
+		report.Add ("vista " + drawing.guid + " em \"" + layout.Label () + "\": \"" + name + "\" bounds " + mm (box.xMin) + mm (box.yMin) + mm (box.xMax) + mm (box.yMax)
+			+ "calc " + mm (full.xMin) + mm (full.yMin) + mm (full.xMax) + mm (full.yMax) + "pos " + mm (element.drawing.pos.x) + mm (element.drawing.pos.y)
+			+ "ordem " + std::to_string (element.drawing.sortIndex) + " angulo " + std::to_string (element.drawing.angle) + " cortado " + std::to_string (element.drawing.isCutWithFrame)
+			+ " nome " + element.drawing.name);
+		layout.data.drawings.push_back (drawing);
+	}
+}
 
 
 // Atualiza os Drawings de um Layout que não estejam confirmados como atuais e devolve um aviso (vazio se não houver nada a dizer).
@@ -567,8 +611,9 @@ void PublishAll (const fs::path& plnFile, const ProjectPlace& place, Report& rep
 	std::vector<std::string> drawingWarnings;
 	{
 		CurrentDatabaseGuard restoreDatabase;
-		for (const LayoutItem& layout : layouts) {
+		for (LayoutItem& layout : layouts) {
 			const std::string warning = UpdateDrawings (layout, report);
+			ReadDrawings (layout, report);
 			if (!warning.empty ())
 				drawingWarnings.push_back (warning);
 		}
