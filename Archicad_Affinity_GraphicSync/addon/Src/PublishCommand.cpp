@@ -327,7 +327,7 @@ void ReadDrawings (LayoutItem& layout, Report& report)
 	GS::Array<API_Guid> drawings;
 	if (ACAPI_Element_GetElemList (API_DrawingID, &drawings) != NoError)
 		return;
-	for (const API_Guid& guid : drawings) {
+	for (API_Guid guid : drawings) {
 		API_Element element = {};
 		element.header.guid = guid;
 		if (ACAPI_Element_Get (&element) != NoError)
