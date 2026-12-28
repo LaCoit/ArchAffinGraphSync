@@ -27,13 +27,17 @@
       "page_width_mm": 841,
       "page_height_mm": 594,
       "orientation": "landscape",
-      "warnings": []
+      "warnings": [],
+      "views": [
+        { "view_id": "DRAWING-1", "name": "Corte A", "bounds_mm": [20, 61.75, 305.8, 367] }
+      ]
     }
   ],
   "objects": [
     {
       "source_layout_guid": "LAYOUT-A",
       "source_object_id": "OBJ-001",
+      "source_view_id": "DRAWING-1",
       "source_parent_id": null,
       "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "source_revision": "rev-001",

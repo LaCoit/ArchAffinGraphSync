@@ -52,6 +52,8 @@ Um `source` ou `set` com `fill.image` é um retângulo preenchido com o PNG dess
 
 Coordenadas em milímetros, origem no canto superior esquerdo, y para baixo.
 
+`views[]`: as vistas da folha (`id`, `name`, `objects`: IDs por ordem de pintura, sempre um troço seguido). O script só agrupa instâncias criadas com esta lista (`views: true` na marca da instância).
+
 O script aplica por esta ordem: apagar, atualizar no mesmo nó, ordenar, criar, marcas. Um erro repõe o histórico na posição inicial.
 
 ## Marcas nos nós
@@ -60,6 +62,7 @@ O script aplica por esta ordem: apagar, atualizar no mesmo nó, ordenar, criar, 
 |---|---|---|
 | `graphicsync.instance` | Camada da instância | `id`, `layout`, `sync`, `from`, `project` |
 | `graphicsync.object` | Cada objeto | `id`, `hash`, `applied` |
+| `graphicsync.view` | Grupo de cada vista do Archicad | `id`, `name` (o último dado pelo Archicad) |
 | `graphicsync.background` | Retângulo branco opcional de cada folha | vazio; o motor não o recebe |
 | `graphicsync.pending` | Camada, só durante a aplicação | `sync`, `created` |
 

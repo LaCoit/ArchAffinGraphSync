@@ -17,5 +17,7 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão.
 | 11 | Com dois projetos, duplo clique em Graphic Sync no Affinity | cada folha da lista diz de que projeto é | |
 | 12 | Colocar uma folha com fundo branco, tirá-lo e voltar a pô-lo | vê-se o xadrez da transparência e depois o branco | |
 | 13 | Mover a folha inteira, acrescentar algo no Archicad e atualizar | o novo aparece no sítio certo | |
+| 14 | Enviar do Archicad uma folha com várias vistas e colocá-la | um grupo com o nome de cada vista | |
+| 15 | Mover uma vista no Affinity, mudar algo nela no Archicad e atualizar | a mudança aparece na vista, no sítio novo | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.

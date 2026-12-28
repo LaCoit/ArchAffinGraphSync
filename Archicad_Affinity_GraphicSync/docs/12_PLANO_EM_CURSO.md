@@ -22,4 +22,4 @@ Enviar um pacote ao utilizador no fim de cada fase.
 ## Ideias do utilizador para depois (28-12-2026, por decidir)
 - **Escolher o destino: Affinity ou Photoshop.** O destino seria escolhido por projeto. O motor e o Add-On servem para os dois; seria preciso um plugin próprio para o Photoshop. Primeiro passo: um ensaio pequeno no Photoshop.
 - **Fundo branco ou transparente:** feito na 0.12.0 (ADR-027).
-- **Uma camada-mestra por vista do Archicad** (por decidir). O PDF não separa as vistas de forma fiável: nas 5 folhas reais vistas, muitas vezes o único recorte é o da margem da folha. O Add-On consegue ler de cada desenho o nome e a moldura (`API_DrawingType`: `name`, `poly`, `sortIndex`). Ideia: o Add-On envia essa lista, o motor atribui cada objeto à vista cuja moldura o contém, o script cria os grupos. O script já encontra objetos dentro de grupos. Por resolver: vistas sobrepostas, objetos de papel (carimbo) e folhas já colocadas.
+- **Um grupo por vista do Archicad:** feito na 0.13.0 (ADR-028). Por fazer, se fizer falta: levar o título do desenho com a vista.

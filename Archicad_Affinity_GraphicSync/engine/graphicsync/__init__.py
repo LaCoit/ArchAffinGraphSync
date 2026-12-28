@@ -1,6 +1,6 @@
 """Motor do Graphic Sync."""
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 
 class GraphicSyncError(Exception):

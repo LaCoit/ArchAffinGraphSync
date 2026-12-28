@@ -105,3 +105,8 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 ## 0.12.0 — 28-12-2026
 - Fundo branco ou transparente em cada folha, ao colocar e durante a edição. É a camada **Fundo**, que o Archicad nunca altera (ADR-027).
 - Corrigido: numa folha movida, rodada ou ampliada no Affinity, os objetos novos vindos do Archicad apareciam na posição antiga, e um texto deslocado podia ficar fora do sítio.
+
+## 0.13.0 — 28-12-2026
+- Cada vista do Archicad é um grupo com o nome dela no painel Camadas. Os objetos novos entram no grupo certo, mesmo que o tenha movido (ADR-028).
+- Só para folhas enviadas pelo Add-On desta versão. As folhas já colocadas no Affinity ficam como estão.
+- Guia: instalação limpa.

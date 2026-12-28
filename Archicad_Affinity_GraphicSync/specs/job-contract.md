@@ -24,13 +24,17 @@ O **Add-On publica** (só ele tem acesso à API Archicad) e entrega ao Engine os
       "source_layout_name": "Planta Técnica",
       "page_width_mm": 841,
       "page_height_mm": 594,
-      "output_file": "A-101.pdf"
+      "output_file": "A-101.pdf",
+      "drawings": [
+        { "guid": "drawing-guid-1", "name": "Corte A", "bounds_mm": [20, 61.75, 305.8, 367] }
+      ]
     }
   ]
 }
 ```
 
 - `output_file` é relativo a `staging_directory` e liga cada PDF ao seu Layout. O Engine nunca deduz essa ligação pelo nome do ficheiro.
+- `drawings` é opcional: as vistas colocadas no Layout, com a moldura `[esquerda, cima, direita, baixo]` em mm a partir do canto superior esquerdo da folha. Só serve para agrupar; um elemento inválido é ignorado. Os Drawings do Master Layout não entram.
 - `source_layout_guid` identifica o Layout no Livro de Layouts. `publisher_item_guid` identifica o item do Publisher Set. Não assumir que são o mesmo GUID: resolver e validar a relação no Add-On.
 
 ## Engine → Add-On
