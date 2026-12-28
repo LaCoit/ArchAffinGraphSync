@@ -18,3 +18,7 @@ Enviar um pacote ao utilizador no fim de cada fase.
 
 ## Notas
 - 0.9.0 funcionou no Windows do utilizador (teste curto). O Add-On também abre lá; recusou um `.pla`.
+
+## Ideias do utilizador para depois (28-12-2026, por decidir)
+- **Escolher o destino: Affinity ou Photoshop.** O destino seria escolhido por projeto. O motor e o Add-On servem para os dois; seria preciso um plugin próprio para o Photoshop. Primeiro passo: um ensaio pequeno no Photoshop.
+- **Fundo branco ou transparente.** Hoje o documento novo usa a página branca normal do Affinity e o motor não acrescenta fundo. Sugestão dada: manter branco e oferecer a escolha só ao criar o documento; não mexer nos brancos vindos do Archicad, que tapam o que está por baixo.
