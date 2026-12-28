@@ -14,7 +14,7 @@ Põe Layouts do Archicad num documento Affinity como objetos editáveis e atuali
 
 O script traz a permissão de aceder a ficheiros e nenhuma outra (nem rede, nem Canva IA). Não usar *Importar scripts...* do menu do painel: esse só aceita categorias (`.afscripts`).
 
-Para atualizar: botão direito em *Graphic Sync* > **Excluir script...** e importar o novo. Em alternativa, colar `graphicsync.js` num script novo do Editor, com *Acessar o sistema de arquivos* ligado antes nas Configurações.
+Só se importa uma vez: o que fica na Biblioteca é um carregador, e o código atualiza-se com o programa (ADR-024). Em alternativa, colar `graphicsync.js` num script novo do Editor, com *Acessar o sistema de arquivos* ligado antes nas Configurações.
 
 ## Usar
 
@@ -30,6 +30,7 @@ Para atualizar basta exportar o PDF por cima e repetir o passo 2.
 | Atualizar | Atualiza todas as instâncias do documento |
 | Ver primeiro o que muda (imagem) | Abre a folha noutro separador, com as alterações marcadas a cores. Não altera nada |
 | Colocar também: *folha* | Cria uma instância nova dessa folha, numa camada própria |
+| Pôr/Tirar o fundo branco: *folha* | Mostra, esconde ou cria a camada **Fundo** dessa folha |
 | Registar cópia (da seleção) | Só aparece se houver cópias feitas à mão: dá-lhes identidade própria |
 
 ## O que acontece às alterações do utilizador
@@ -39,10 +40,17 @@ Para atualizar basta exportar o PDF por cima e repetir o passo 2.
 | Mover, rodar ou escalar | Fica; a geometria nova aparece no sítio e tamanho do utilizador |
 | Cor, traço, opacidade, texto, tipo de letra | Fica. Se a origem mudar **a mesma** propriedade, há conflito e nada muda nesse objeto |
 | Apagar um objeto | Não volta (repor: `graphicsync restore`) |
-| Objetos novos dentro ou fora da camada | Nunca são tocados |
+| Objetos novos dentro ou fora da camada | Nunca são tocados. Se estiverem dentro de um desenho apagado no Archicad, passam para a folha |
+| Mover ou renomear o grupo de uma vista | Fica; o que é novo vai ter com ele. Um grupo desfeito não se refaz |
+| Agrupar objetos | O grupo fica inteiro, mesmo que a ordem mude no Archicad |
+| Formatar parte de um texto | Conta como texto alterado: se mudar no Archicad, há conflito |
+| Tirar um objeto da camada da folha | Deixa de ser atualizado; o resumo diz quantos são |
+| Converter em curvas ou em imagem | Passa a ser do utilizador e deixa de ser atualizado |
+| Trancar camadas | Não impede a atualização |
+| Apagar uma vista inteira | Não volta, salvo se mudar tanto no Archicad (outra escala) que os objetos sejam outros |
 | Duplicar a camada (Ctrl+J) | Ambas ficam paradas até se usar *Registar cópia* |
 | Guardar Como | O script pergunta se é o mesmo documento ou uma cópia |
-| Ctrl+Z depois de sincronizar | Pode ser preciso repetir; se ficar a meio, o script completa a anulação na execução seguinte |
+| Ctrl+Z depois de sincronizar | Pode ser preciso repetir; se ficar a meio, o script completa a anulação na execução seguinte. Se já trabalhou depois disso, pergunta primeiro |
 
 As marcas da imagem ficam nas posições do Archicad, mesmo que o utilizador tenha movido os objetos no Affinity.
 
@@ -54,6 +62,7 @@ Os conflitos decidem-se no botão **Decidir...** da janela do Graphic Sync.
 - Os modos de fusão ficam só no PDF. O resumo avisa; o PDF em `exports/` pode ser colocado por baixo, à mão.
 - As imagens estão na pasta `GraphicSync`: se o script não as puder abrir, nada é alterado.
 - Se o tipo de letra não estiver instalado, é usada a Arial e aparece um aviso.
+- Se a Área de Trabalho do Windows estiver noutro disco (`D:\Desktop`), o script não encontra a pasta `GraphicSync`.
 - Uma planta A3 real (10 393 objetos) demorou 1 min 45 s a colocar, em Wine.
 
 ## Gerar o `GraphicSync.afscript`

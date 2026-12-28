@@ -130,3 +130,6 @@ O Affinity não avisa os scripts quando o utilizador duplica uma camada, e a có
 ## 11. Validação
 
 O JSON Schema não verifica referências entre entidades. `tools/validate_manifest.py` verifica o schema e ainda: IDs únicos, referências existentes, override coerente com o Layout da sua instância e `created_from_instance_id` do mesmo Layout.
+
+## Onde ficam os objetos (manifesto 0.6)
+A lista `objects` do manifesto está vazia: os objetos de cada Layout estão em `.graphicsync/layouts/`, no ficheiro indicado por `layouts[].objects_file` (`{ "objects": [...] }`, com os mesmos campos). `layouts[].unresolved_objects` diz quantos esperam por uma decisão. Ver ADR-030.

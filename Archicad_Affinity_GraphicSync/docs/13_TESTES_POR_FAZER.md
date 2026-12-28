@@ -19,5 +19,8 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão.
 | 13 | Mover a folha inteira, acrescentar algo no Archicad e atualizar | o novo aparece no sítio certo | |
 | 14 | Enviar do Archicad uma folha com várias vistas e colocá-la | um grupo com o nome de cada vista | |
 | 15 | Mover uma vista no Affinity, mudar algo nela no Archicad e atualizar | a mudança aparece na vista, no sítio novo | |
+| 16 | Enviar uma folha com uma vista de nome com acentos ("Alçado Sul") | o grupo no Affinity tem o nome certo | |
+| 17 | Enviar uma folha com um desenho rodado no Layout | os objetos dele ficam no grupo da vista | |
+| 18 | Um documento com duas páginas, uma folha em cada: atualizar | as duas ficam atualizadas | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.

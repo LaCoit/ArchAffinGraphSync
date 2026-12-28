@@ -88,3 +88,12 @@ O grupo tem a marca `graphicsync.view`. Um grupo desfeito não se refaz, e um no
 
 ## ADR-029 — Licença MIT
 **Estado:** aceite, escolhida pelo utilizador em 28-12-2026. O autor é indicado como LaCoit. As licenças dos componentes incluídos no `.exe` são juntas por `tools/licencas.py` e publicadas com cada versão.
+
+## ADR-030 — Os objetos ficam fora do manifesto
+**Estado:** aceite; manifesto 0.6. Com 22 folhas reais, o manifesto tinha 290 MB e cada pedido do Affinity lia-o, validava-o e regravava-o inteiro. Os objetos passam para `.graphicsync/layouts/<layout>-<hash>.json`, um ficheiro por Layout, e só se lê o que está em causa. O nome traz o hash do conteúdo e o manifesto diz qual vale: o ficheiro novo é escrito antes do manifesto, por isso uma falha a meio deixa o estado anterior. Os antigos só se apagam quando nenhuma cópia de segurança do manifesto os pode usar. Um manifesto 0.5 é convertido na primeira gravação. Custo: versões anteriores do programa não leem o 0.6.
+
+## ADR-031 — Uma sincronização é tudo ou nada pela marca, não pela posição
+**Estado:** aceite. O histórico do Affinity guarda 1024 passos e deita fora os mais antigos (TESTED no 3.3.4), por isso uma posição guardada pode apontar para outro estado. Todas as folhas do plano recebem `graphicsync.pending` antes de qualquer alteração e perdem-na no fim: com um erro, anula-se até não haver nenhuma. As alterações vão em comandos compostos, para gastar poucos passos. Os comandos só valem na página ativa (TESTED): o script muda de página e volta à do utilizador.
+
+## ADR-032 — Publicação com permissões mínimas
+**Estado:** aceite. A compilação do `.exe` corre código de terceiros, por isso só pode ler o repositório; a Release é outra tarefa, que não o corre. As dependências do `.exe` estão fixas por versão e SHA-256 em `tools/windows/requisitos-exe.txt`.

@@ -23,3 +23,9 @@ Enviar um pacote ao utilizador no fim de cada fase.
 - **Escolher o destino: Affinity ou Photoshop.** O destino seria escolhido por projeto. O motor e o Add-On servem para os dois; seria preciso um plugin próprio para o Photoshop. Primeiro passo: um ensaio pequeno no Photoshop.
 - **Fundo branco ou transparente:** feito na 0.12.0 (ADR-027).
 - **Um grupo por vista do Archicad:** feito na 0.13.0 (ADR-028). O título anda com a vista desde a 0.14.0.
+
+## Revisão completa (28-12-2026, 0.15.0)
+Pedida pelo utilizador, com agentes: motor, script do Affinity, Add-On e publicação. Os erros confirmados foram corrigidos e têm teste. Ficou por provar:
+- desenhos rodados no Layout: não se sabe se a moldura do Archicad já inclui a rotação (só afeta o agrupamento);
+- nomes de vistas e de Publisher Sets com acentos num Archicad em Windows;
+- Área de Trabalho noutro disco: o carregador não encontra a pasta (corrigir obriga a importar o script outra vez).

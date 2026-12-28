@@ -115,3 +115,29 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 - O título de cada desenho entra no grupo da sua vista e anda com ela.
 - Corrigido: resolver objetos ambíguos desfazia a atribuição às vistas até ao envio seguinte.
 - Licença MIT. As licenças dos componentes acompanham cada versão.
+
+## 0.15.0 — 28-12-2026
+Revisão completa do programa, sem funções novas.
+
+**O seu trabalho no Affinity**
+- O que puser dentro de um desenho do Archicad (uma textura recortada, por exemplo) já não se perde quando esse desenho é apagado: fica solto na folha, com um aviso.
+- Se anular só parte de uma sincronização e continuar a trabalhar, o script pergunta antes de anular também esse trabalho.
+- Os objetos que apagou não voltam a aparecer depois de fechar o programa a meio, de anular, ou de uma camada ser desligada e ligada no Archicad.
+- Uma palavra com outra cor ou a negrito conta como alteração sua: se o texto mudar no Archicad, decide em **Decidir...**
+- Objetos arrastados de outra folha já não são apagados. Os seus grupos ficam inteiros quando a ordem muda no Archicad.
+- **Colocar também** já não atualiza as outras folhas ao mesmo tempo.
+- Uma folha copiada para outro documento passa a pedir identidade própria, em vez de se misturar com a original.
+
+**Erros corrigidos**
+- Atualizar uma folha falhava quando a página ativa do documento era outra.
+- A ordem de pintura podia perder-se depois de anular; contornos sobrepostos podiam abrir buracos.
+- Num projeto com muitas folhas, cada pedido lia e gravava tudo. Num projeto real de 22 folhas, passou de cerca de 20 segundos para menos de 2, e de 2,7 GB para 0,3 GB de memória.
+- Um ficheiro estragado ou ocupado num projeto já não impede o programa de abrir. Se o projeto estiver estragado, **Decidir...** repõe a última cópia.
+- Um PDF ocupado por outro programa é lido mais tarde, em vez de se dizer "Sem alterações".
+- Retirar um PDF da lista já não esconde a folha do Archicad com o mesmo nome.
+
+**Add-On (reinstalar)**
+- Um ficheiro de identificação ocupado já não cria outro projeto em silêncio, e dois `.pln` da mesma pasta voltam a perguntar se são o mesmo projeto.
+- Um bloqueio momentâneo do antivírus já não perde a publicação inteira.
+
+Depois de abrir um projeto na 0.15.0, as versões anteriores já não o conseguem ler.
