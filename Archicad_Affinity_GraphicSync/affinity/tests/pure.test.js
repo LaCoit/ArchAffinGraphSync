@@ -9,7 +9,7 @@ const test = require('node:test');
 const source = readFileSync(join(__dirname, '..', 'graphicsync.js'), 'utf8');
 const loaded = { exports: {} };
 new Function('module', 'require', 'GRAPHICSYNC_TEST', source)(loaded, () => ({}), true);
-const { changedProperties, describePlan, familyCandidates, fontTraits, hash, multiply, orderMoves, same, commonMatrix, orderSteps, sheetNames } = loaded.exports;
+const { changedProperties, describePlan, familyCandidates, fontTraits, hash, hubFolder, multiply, orderMoves, same, commonMatrix, orderSteps, sheetNames } = loaded.exports;
 
 test('multiplicar matrizes aplica primeiro a da direita', () => {
     assert.deepEqual(multiply([1, 0, 10, 0, 1, 5], [2, 0, 0, 0, 2, 0]), [2, 0, 10, 0, 2, 5]);
@@ -24,6 +24,15 @@ test('ruído numérico de guardar e reabrir não é alteração', () => {
         { transform: [1, 0, 625.1, 0, 1, 1771.98425] });
     assert.equal(same([1, 2], [1, 2, 3]), false);
     assert.equal(same(null, {}), false);
+});
+
+test('pasta de trabalho, com pastas antigas autorizadas', () => {
+    const hub = 'C:\\Users\\Ana\\GraphicSync', old = 'D:\\Obras\\Casa\\GraphicSync';
+    const holding = place => folder => folder === place;
+    assert.equal(hubFolder('C:\\Users\\Ana\\OneDrive\\Desktop', [old, `${hub}\\`], holding(hub)), hub);
+    assert.equal(hubFolder('C:\\Users\\Ana\\Desktop', [old], () => false), hub); // por autorizar: é esta que se pede
+    assert.equal(hubFolder('D:\\Desktop', [old, `${hub}\\`], holding(hub)), hub);
+    assert.equal(hubFolder('', [], () => false), null);
 });
 
 test('tipos de letra do PDF', () => {

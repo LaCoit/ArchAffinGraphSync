@@ -943,13 +943,23 @@ function reachable(path) {
     }
 }
 
-/** Pasta de trabalho do motor: <utilizador>\GraphicSync, mesmo que a Área de Trabalho esteja no OneDrive. */
-function hubFolder(desktop, roots = []) {
-    const allowed = roots.find(root => /[\\/]GraphicSync[\\/]?$/i.test(root)); // com a Área de Trabalho noutro disco
-    if (allowed)
-        return allowed.replace(/[\\/]$/, '');
+function holdsSheets(folder) {
+    try {
+        return FileSystemApi.exists(join(folder, 'folhas.json'));
+    } catch { // pasta por autorizar
+        return false;
+    }
+}
+
+/**
+ * Pasta de trabalho do motor: <utilizador>\GraphicSync, mesmo que a Área de Trabalho esteja no OneDrive. Com ela noutro
+ * disco, é a pasta autorizada que tiver as folhas: as dos projetos antigos, ao lado do .pln, têm o mesmo nome e não as têm.
+ */
+function hubFolder(desktop, roots = [], holds = holdsSheets) {
     const home = /^[a-z]:\\[^\\]+\\[^\\]+/i.exec(desktop);
-    return home ? join(home[0], 'GraphicSync') : null;
+    const places = [...(home ? [join(home[0], 'GraphicSync')] : []),
+        ...roots.filter(root => /[\\/]GraphicSync[\\/]?$/i.test(root)).map(root => root.replace(/[\\/]$/, ''))];
+    return places.find(holds) ?? places[0] ?? null;
 }
 
 function chooseProject() {
