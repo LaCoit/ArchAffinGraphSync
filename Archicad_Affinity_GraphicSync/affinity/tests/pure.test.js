@@ -9,7 +9,7 @@ const test = require('node:test');
 const source = readFileSync(join(__dirname, '..', 'graphicsync.js'), 'utf8');
 const loaded = { exports: {} };
 new Function('module', 'require', 'GRAPHICSYNC_TEST', source)(loaded, () => ({}), true);
-const { changedProperties, describePlan, familyCandidates, fontTraits, hash, hubFolder, multiply, orderMoves, same, commonMatrix, orderSteps, sheetNames } = loaded.exports;
+const { changedProperties, describePlan, familyCandidates, fontTraits, hash, hubFolder, multiply, orderMoves, same, commonShift, invert, orderSteps, sheetNames } = loaded.exports;
 
 test('multiplicar matrizes aplica primeiro a da direita', () => {
     assert.deepEqual(multiply([1, 0, 10, 0, 1, 5], [2, 0, 0, 0, 2, 0]), [2, 0, 10, 0, 2, 5]);
@@ -98,11 +98,15 @@ test('com vários projetos, a lista diz de qual é cada folha', () => {
     assert.deepEqual(sheetNames([casa, { ...casa, project: 'C:\\Users\\X\\GraphicSync\\Loja', id: '' }]), ['Casa: A.01 Planta', 'Loja: Planta']);
 });
 
-test('o fundo acompanha uma folha deslocada', () => {
-    const still = [1, 0, 0, 0, 1, 0], moved = [1, 0, 50, 0, 1, 20];
-    assert.equal(commonMatrix([]), null);
-    assert.equal(commonMatrix([still, still, moved]), null);
-    assert.deepEqual(commonMatrix([moved, still, moved]), moved);
+test('folha movida pelos objetos, e não objetos movidos um a um', () => {
+    const still = [1, 0, 0, 0, 1, 0], text = [1, 0, 300, 0, 1, 80], shift = [2, 0, 40, 0, 2, -7];
+    assert.ok(same(multiply(shift, invert(shift)), still));
+    const all = [still, text, still, text].map(applied => [applied, multiply(shift, applied)]);
+    assert.ok(same(commonShift(all), shift));
+    assert.equal(commonShift([]), null);
+    assert.equal(commonShift(all.slice(0, 2)), null); // dois objetos não são uma folha
+    assert.equal(commonShift([...all, [still, still]]), null); // um em cada cinco ficou no sítio
+    assert.equal(commonShift(all.map(([applied]) => [applied, applied])), null);
 });
 
 test('reordenar move o grupo de uma vista inteiro', () => {

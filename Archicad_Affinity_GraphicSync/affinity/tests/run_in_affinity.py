@@ -102,7 +102,7 @@ class Session:
         print(f"{'OK    ' if condition else 'FALHA '} {name}{f': {detail}' if detail else ''}", flush=True)
 
 
-CLOSE_TESTS = """for (const doc of Document.all)
+CLOSE_TESTS = """for (const doc of [...Document.all])
     if (doc.path && doc.title.startsWith('graphicsync-teste')) { doc.save(); doc.close(); }"""
 
 NEW_DOCUMENT = """
@@ -464,6 +464,19 @@ def guards(session):
     s.sync()
     check("e aceita-se a do Archicad", s.js(NODE + f"return find('{label}').text;") == "Sala" and not s.plan()["instances"])
 
+    # A palavra a vermelho, e no Archicad só muda a cor ou o tamanho do texto.
+    red_word = NODE + mine + f"""const n = find('{label}'), r = n.storyInterface.storyRange; r.begin = 1; r.end = 3;
+        const pick = Selection.create(doc, n); pick.addSubSelectionForNode(n, TextSelection.create([r]));
+        doc.executeCommand(DocumentCommand.createFormatText(pick, StoryDelta.createBrushFill(red)));"""
+    s.js(red_word)
+    rest = [samples.HATCH, "0.2 0.4 0.8 rg 100 400 80 60 re 120 410 40 30 re f"]
+    s.publish(rest[0], samples.label("Sala").replace("0 0 0 rg", "0 0 1 rg"), rest[1])
+    plan = s.plan()
+    check("cor de uma palavra e cor nova no Archicad é uma decisão", "fill" in [c["property"] for c in plan["conflicts"]], str(plan["conflicts"])[:200])
+    s.publish(rest[0], samples.label("Sala"), rest[1])
+    check("e desaparece se o Archicad voltar atrás", not s.plan()["conflicts"])
+    s.js("const doc = Document.current; doc.undo();")
+
     # Outra página ativa, e um erro a meio: não muda nada e volta-se à mesma página.
     s.js("""const doc = Document.current; doc.executeCommand(DocumentCommand.createAddPages(0, true, 1));
         doc.executeCommand(DocumentCommand.createSetCurrentSpread(doc.spreads.toArray()[1]));""")
@@ -494,6 +507,28 @@ def guards(session):
     check("trabalho feito depois de anular não se perde sem perguntar", answer[0] == 1 and "MEU 3" in answer[2], str(answer))
     s.js("G.finishUndo(Document.current, false);")
     check("anulado até ao fim", not s.js("return G.readState(Document.current).instances[0].objects.some(o => Object.keys(o.changed).length);"))
+
+    # Ctrl+A apanha os objetos e não a camada: é a folha que se moveu.
+    base = [samples.HATCH, samples.WALL, samples.label("Sótão"), square, "0 0 1 RG 2 w 120 120 m 280 120 l S"]
+    s.publish(*base)
+    s.sync()
+    s.js(NODE + """doc.executeCommand(DocumentCommand.createSetCurrentSpread(doc.spreads.toArray()[0]));
+        doc.executeCommand(DocumentCommand.createSelectAll(false)); doc.executeCommand(DocumentCommand.createTransform(doc.selection, at(10, -5)));""")
+    check("Ctrl+A e arrastar não altera cada objeto", not any(o["changed"] for o in s.state()["instances"][0]["objects"]))
+    data = s.publish(*base[:2], samples.label("Sótão novo", x=170, y=180), *base[3:4], "1 0 0 RG 3 w 400 200 m 500 260 l S", samples.label("Nota", x=420, y=300))
+    plan = s.sync()
+    check("e o que é apagado no Archicad sai", not plan["conflicts"] and s.plan()["instances"] == [], str(plan["conflicts"])[:200])
+    check("nem depois", not any(o["changed"] for o in s.state()["instances"][0]["objects"]))
+    s.js(NODE + """const layer = all[0].node; G.setBackground(doc, all[0], { width_mm: 297, height_mm: 210 }, true);
+        const pick = Selection.create(doc, layer); doc.executeCommand(DocumentCommand.createTransform(pick, at(-10, 5)));""")
+    difference = image_difference(data, s.image())
+    check("o que é novo aparece junto do resto, com o Fundo", difference < 0.0005, f"{difference:.3%}")
+
+    # Um objeto do Archicad dentro de outro deixa de se atualizar: tem de se dizer.
+    s.js(NODE + """const [a, b] = all[0].objects.map(o => o.node);
+        doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, b), a, NodeMoveType.Inside, NodeChildType.Main));""")
+    check("objeto posto dentro de outro é contado", s.js("return G.strayObjects(Document.current);") == 1)
+    s.js("Document.current.undo();")
 
     # Muitos objetos: poucos passos no histórico, que só guarda 1024.
     many = [f"0 G 1 w {50 + i % 40 * 15} {100 + i // 40 * 12} m {60 + i % 40 * 15} {100 + i // 40 * 12} l S" for i in range(600)]

@@ -17,7 +17,10 @@ from tests import samples
 def session():
     found = T.Session(tempfile.mkdtemp(prefix="graphicsync-exp-", dir=sys.argv[1]))
     found.js(T.CLOSE_TESTS)
-    found.js(T.NEW_DOCUMENT)
+    # Nome novo: o Affinity às vezes julga aberto um ficheiro que já fechou (OPEN_IN_APP).
+    found.js(T.NEW_DOCUMENT.replace('graphicsync-teste', f'graphicsync-teste-{found.root.parent.name[-8:]}'))
+    # Trabalho feito depois de anular em parte: sem isto abre-se a pergunta, e o teste fica à espera.
+    found.state = lambda: found.js('G.finishUndo(Document.current, false); return G.readState(Document.current);')
     return found
 
 
@@ -62,6 +65,7 @@ ACT={"undo":"const n=1+Math.floor(R*4); for(let i=0;i<n&&doc.history.canUndo;i++
  "ungroup":"if(views.length){const v=pick(views).node; const k=v.children.toArray(); if(k.length){doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc,k),v,NodeMoveType.After,NodeChildType.Main));} doc.executeCommand(DocumentCommand.createDeleteSelection(sel(v)));}",
  "page":"if(doc.spreads.toArray().length<2) doc.executeCommand(DocumentCommand.createAddPages(0,true,1)); const p=doc.spreads.toArray(); doc.executeCommand(DocumentCommand.createSetCurrentSpread(p[R<.5?0:1]));",
  "movesheet":"doc.executeCommand(DocumentCommand.createTransform(sel(all[0].node),R<.5?at(8,5):at(-8,-5)));",
+ "ctrla":"doc.executeCommand(DocumentCommand.createSelectAll(false)); doc.executeCommand(DocumentCommand.createTransform(doc.selection,R<.5?at(6,4):at(-6,-4)));",
  "moveobj":"doc.executeCommand(DocumentCommand.createTransform(sel(pick(objs).node),at(3,2)));",
  "moveview":"if(views.length) doc.executeCommand(DocumentCommand.createTransform(sel(pick(views).node),at(4,3)));",
  "delobj":"doc.executeCommand(DocumentCommand.createDeleteSelection(sel(pick(objs).node)));",
@@ -73,6 +77,7 @@ ACT={"undo":"const n=1+Math.floor(R*4); for(let i=0;i<n&&doc.history.canUndo;i++
 def act(name):
     try: s.js(f"const doc0=Document.current; doc0.executeCommand(DocumentCommand.createSetCurrentSpread(doc0.spreads.toArray()[0]));"+T.NODE+f"const R={rnd.random()};"+MINE+ACT[name]); return name
     except Exception as e: return f"{name}!{str(e).splitlines()[0][:80]}"
+def places(): return s.js(T.NODE+"return all.flatMap(c=>c.objects.filter(o=>!o.node.isTextNode).map(o=>[o.tag.id,matrixOf(o.node.transformInterface.transform).map(v=>Math.round(v*10)/10).join()]));")
 def objs(): return {o['source_object_id']:(o['applied_hash'],set(o['changed'])) for i in s.state()['instances'] for o in i['objects']}
 clean=seed%2==0; log=[]; bad=0; data=publish(); s.sync(place=[s.layout]); r=0
 while time.time()-began<limit and bad<3:
@@ -84,11 +89,12 @@ while time.time()-began<limit and bad<3:
     try:
         if not s.state()['instances']: s.sync(place=[s.layout]); log[-1]+=('recolocada',)
         mine=s.js(T.NODE+"const R=0;"+MINE+"return names();"); before=objs(); known={c for i in s.project.manifest['instances'] for c in i['deleted_object_ids']}
-        p=s.sync(); after=objs(); again=s.plan(); probs=[]
+        spots=dict(places()); p=s.sync(); after=objs(); now=dict(places()); again=s.plan(); probs=[]
         if again['instances']: probs.append(f"instavel {[ (o['op'],sorted(o.get('set',{}))) for i in again['instances'] for o in i['operations']][:4]} ordem={bool(again['instances'][0]['order'])}")
         if s.js(T.NODE+"const R=0;"+MINE+"return names();")!=mine: probs.append("perdeu MEU")
         for i,(h,ch) in before.items():
-            if i in after and not ch<=after[i][1]: probs.append(f"perdeu alteração {i[-5:]} {ch-after[i][1]}")
+            if i in after and not ch-{'transform'}<=after[i][1]: probs.append(f"perdeu alteração {i[-5:]} {ch-after[i][1]}")
+        if (went:=[i for i in spots if i in now and spots[i]!=now[i]]): probs.append(f'saíram do sítio {len(went)}')
         src={o['source_object_id']:o['source_hash'] for o in s.project.objects(s.layout) if o['status']!='removed'}
         dead={c for i in s.project.manifest['instances'] for c in i['deleted_object_ids']}; conf={c['source_object_id'] for c in p['conflicts']} if p['conflicts'] and 'source_object_id' in p['conflicts'][0] else {c.get('object_id') for c in p['conflicts']}
         if set(src)-dead-set(after)-conf: probs.append(f"faltam {len(set(src)-dead-set(after)-conf)}")

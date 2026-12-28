@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import GraphicSyncError
-from .store import discard
+from .store import discard, replace
 
 ADDON, SCRIPT, CODE, GUIDE = "GraphicSync.apx", "GraphicSync.afscript", "graphicsync.js", "COMECAR-AQUI.html"
 INSTALL = "--instalar-addon"
@@ -32,7 +32,7 @@ def deliver(name, folder):
         temporary = target.with_name(name + ".tmp")
         try:
             temporary.write_bytes(data)
-            os.replace(temporary, target)
+            replace(temporary, target)
         finally:
             discard(temporary)
     return target

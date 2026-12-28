@@ -153,8 +153,9 @@ def make_plan(project, state, document_path=None, place=(), change=None):
         if (instance["destination_document_id"] == document["destination_document_id"]
                 and instance["destination_instance_id"] not in seen
                 and instance["instance_state"] not in ("detached", "orphaned")):
+            if instance["instance_state"] != "needs_relink":  # diz-se uma vez: pode ter sido apagada de propósito
+                warn(f"A folha '{instance['instance_name']}' já não está no documento. Se a apagou de propósito, não é preciso fazer nada.")
             instance["instance_state"] = "needs_relink"
-            warn(f"A instância '{instance['instance_name']}' não foi encontrada no documento; nada foi apagado.")
 
     for guid in place:
         plan["instances"].append(plan_new_instance(project, guid, warn))
@@ -337,7 +338,8 @@ def plan_instance(project, instance, scanned, plan):
     if unresolved:
         warn(f"'{name}': {unresolved} objetos por resolver ficaram como estavam.")
 
-    order = plan_order(instance, scanned, placed, warn)
+    # Do mesmo desenho só se avisa uma vez.
+    order = plan_order(instance, scanned, placed, warn if instance["last_applied_source_hash"] != layout["source_hash"] else None)
     if not operations and order is None and scanned.get("last_sync_id") == instance["last_sync_id"]:
         if instance["last_applied_source_hash"] != layout["source_hash"] and not any(
                 c["destination_instance_id"] == instance_id for c in plan["conflicts"]):
@@ -348,6 +350,7 @@ def plan_instance(project, instance, scanned, plan):
         "name": name, "source_hash": layout["source_hash"], "base_sync_id": scanned.get("last_sync_id"),
         "base_object_ids": ids, "operations": operations, "order": order, "object_order": list(by_id),
         "images": project.images_directory(guid), "views": view_objects(project, guid),
+        "page": {"width_mm": layout["page_width_mm"], "height_mm": layout["page_height_mm"]},
     }
 
 
@@ -439,7 +442,8 @@ def plan_order(instance, scanned, source_order, warn):
     if applied == wanted or len(set(current)) < len(current):
         return None
     if [i for i in current if i in known] != applied:
-        warn(f"'{instance['instance_name']}': a ordem mudou na origem e também no Affinity; ficou a local.")
+        if warn:
+            warn(f"'{instance['instance_name']}': a ordem mudou na origem e também no Affinity; ficou a local.")
         return None
     return source_order
 

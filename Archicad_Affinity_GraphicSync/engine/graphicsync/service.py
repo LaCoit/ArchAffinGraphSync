@@ -109,8 +109,10 @@ class Service:
         self.roots = list(self.layouts)
         for root in self.present():
             self._guard(root, "abrir", self._adopt, root)
-        with contextlib.suppress(OSError):  # aberto pelo Affinity: fica para a próxima vez
+        try:
             bundle.deliver(bundle.CODE, self.hub)
+        except OSError as exc:
+            self.report(f"Não foi possível atualizar o script do Affinity ({exc}). Feche e volte a abrir este programa.")
         with contextlib.suppress(OSError):
             self.write_catalogue()
 

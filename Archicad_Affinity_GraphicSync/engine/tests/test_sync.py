@@ -620,6 +620,18 @@ class PlanTests(SyncCase):
         self.project.restore_backup()
         self.assertTrue(self.project.objects(LAYOUT))
 
+    def test_sheet_removed_on_purpose_is_told_once(self):
+        self.place()
+        self.document.instances.clear()
+        self.assertTrue(any("já não está no documento" in w for w in self.make()["warnings"]))
+        self.assertEqual(self.make()["warnings"], [])
+
+    def test_plan_has_the_size_of_the_sheet(self):
+        self.place()
+        self.publish(samples.plan("Sala"))
+        page = self.make()["instances"][0]["page"]
+        self.assertAlmostEqual(page["width_mm"], 297, delta=0.5)
+
     def test_job_of_another_folder_is_refused(self):
         other = self.root.parent / "Outro"
         (other / ".staging" / "x").mkdir(parents=True)

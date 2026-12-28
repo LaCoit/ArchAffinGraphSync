@@ -137,15 +137,31 @@ function orderSteps(current, wanted, groupOf) {
     return steps;
 }
 
-/** A matriz que mais se repete, ou null se a maioria não saiu do sítio. */
-function commonMatrix(matrices) {
+const IDENTITY = [1, 0, 0, 0, 1, 0];
+
+function invert(m) {
+    const size = m[0] * m[4] - m[1] * m[3], [a, b, c, d] = [m[4] / size, -m[1] / size, -m[3] / size, m[0] / size];
+    return [a, b, -(a * m[2] + b * m[5]), c, d, -(c * m[2] + d * m[5])];
+}
+
+/**
+ * O que o utilizador fez à folha inteira pelos objetos dela: Ctrl+A seleciona os objetos e não a camada (TESTED no 3.3.4).
+ * `pairs`: [matriz escrita pelo Graphic Sync, matriz atual]. null se menos de 90 % se moveram em conjunto.
+ */
+function commonShift(pairs) {
+    if (pairs.length < 3)
+        return null;
     const count = new Map();
-    for (const matrix of matrices) {
-        const key = JSON.stringify(matrix.map(v => Math.round(v * 1e4) / 1e4 + 0));
-        count.set(key, (count.get(key) ?? 0) + 1);
+    let best = null;
+    for (const [applied, current] of pairs) {
+        const shift = multiply(current, invert(applied)), key = shift.map(v => v.toFixed(1)).join();
+        const entry = count.get(key) ?? { shift, times: 0 };
+        count.set(key, entry);
+        if ((entry.times += 1) > (best?.times ?? 0))
+            best = entry;
     }
-    const [key] = [...count].sort((a, b) => b[1] - a[1])[0] ?? [];
-    return key && key !== '[1,0,0,0,1,0]' ? JSON.parse(key) : null;
+    const { shift } = best, fits = pairs.filter(([applied, current]) => same(multiply(shift, applied), current)).length;
+    return !same(shift, IDENTITY) && fits >= pairs.length * 0.9 ? shift : null;
 }
 
 const randomId = () => 'inst-' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
@@ -186,6 +202,15 @@ function readFill(descriptor) {
     return [r, g, b, alpha];
 }
 
+function asTransform(matrix) {
+    const transform = Transform.createIdentity();
+    matrix.forEach((value, i) => { transform.data[i] = value; });
+    return transform;
+}
+
+/** Os valores a guardar na marca, como se a folha estivesse no sítio. */
+const withoutShift = (values, shift) => shift ? { ...values, transform: multiply(invert(shift), values.transform) } : values;
+
 function readGeometry(node) {
     const curves = node.curvesInterface;
     const parts = [];
@@ -202,6 +227,10 @@ function readGeometry(node) {
 
 const readFont = atts => ({ family: atts.font.familyName, weight: atts.font.weight, italic: atts.font.isItalic, height: atts.height });
 
+/** O que não vem do Archicad, mas se perde se o texto for escrito por cima: expoentes, sublinhados, espaçamento. */
+const readDetails = atts => [atts.superSubType, atts.underlineType, atts.strikeoutType, atts.characterSpacing, atts.baselineAdvance]
+    .map(value => value?.value ?? value ?? null);
+
 function readNode(node) {
     const values = {
         transform: matrixOf(node.transformInterface.transform),
@@ -215,10 +244,13 @@ function readNode(node) {
         // Uma palavra a negrito ou de outra cor conta como texto alterado: escrever por cima apagava-a.
         for (let at = atts ? story.getGlyphAttsRunEnd(0, story.length) : Infinity; at < node.text.length;) {
             const other = story.getGlyphAtts(at), end = story.getGlyphAttsRunEnd(at, story.length);
-            if (!same([readFill(other.brushFill), readFont(other)], [values.fill, values.font])) {
-                values['text.content'] += '\n[com formatação própria]';
-                break;
-            }
+            const fill = same(readFill(other.brushFill), readFill(atts.brushFill)), font = same(readFont(other), readFont(atts));
+            if (!fill)
+                values.fill = 'vários'; // se a cor mudar no Archicad, também é uma decisão
+            if (!font)
+                values.font = 'vários';
+            if (!fill || !font || !same(readDetails(other), readDetails(atts)))
+                values['text.content'] = `${node.text}\n[com formatação própria]`;
             at = end > at ? end : Infinity;
         }
         return values;
@@ -290,14 +322,36 @@ const findContainers = doc =>
 function strayObjects(doc) {
     let count = 0;
     const visit = parent => {
-        for (const node of parent.children.toArray())
-            if (node.hasKey(TAG_OBJECT))
-                count += 1;
-            else if (!node.hasKey(TAG_INSTANCE) && node.children)
-                visit(node);
+        for (const node of parent.children?.toArray() ?? []) {
+            count += node.hasKey(TAG_OBJECT);
+            visit(node);
+        }
     };
     doc.spreads.toArray().forEach(visit);
-    return count;
+    return count - findContainers(doc).reduce((sum, c) => sum + c.objects.length, 0); // também os postos dentro de outro
+}
+
+/** Deslocamento comum (ver commonShift) de cada vista, e o do que está solto na folha com os grupos das vistas. */
+function userShifts(container, objects, matrices = objects.map(o => matrixOf(o.node.transformInterface.transform))) {
+    const unit = new Map(), pairs = new Map([[null, []]]);
+    for (const [id, { node, holds }] of viewGroups(container)) {
+        pairs.set(id, []);
+        pairs.get(null).push([IDENTITY, matrixOf(node.transformInterface.transform)]);
+        holds.forEach(object => unit.set(object, id));
+    }
+    objects.forEach(({ tag }, i) => pairs.get(unit.get(tag.id) ?? null).push([tag.applied?.transform ?? IDENTITY, matrices[i]]));
+    const found = new Map([...pairs].map(([id, list]) => [id, commonShift(list)]));
+    return { ofView: id => found.get(id) ?? null, of: object => found.get(unit.get(object) ?? null) ?? null };
+}
+
+function readObjects(container, objects) {
+    const current = objects.map(o => readNode(o.node)), shifts = userShifts(container, objects, current.map(c => c.transform));
+    return objects.map(({ tag }, i) => {
+        const changed = changedProperties(tag.applied, current[i]), shift = shifts.of(tag.id);
+        if (changed.transform && shift && same(multiply(shift, tag.applied.transform), current[i].transform))
+            delete changed.transform; // mexeu-se a folha, não este objeto
+        return { source_object_id: tag.id, applied_hash: tag.hash, changed };
+    });
 }
 
 function readState(doc, containers = findContainers(doc)) {
@@ -307,9 +361,7 @@ function readState(doc, containers = findContainers(doc)) {
         instances: containers.map(({ node, tag, objects }) => ({
             destination_instance_id: tag.id, source_layout_guid: tag.layout, created_from_instance_id: tag.from ?? null,
             last_sync_id: tag.sync, name: node.userDescription || 'Graphic Sync',
-            objects: objects.map(({ node: child, tag: object }) => ({
-                source_object_id: object.id, applied_hash: object.hash,
-                changed: changedProperties(object.applied, readNode(child)) })),
+            objects: readObjects(node, objects),
         })),
     };
 }
@@ -449,9 +501,9 @@ class Factory {
     }
 }
 
-function windingCommands(doc, node, rule, count = node.curvesInterface.polyCurve.curveCount) {
-    return rule === 'nonzero' && count > 1
-        ? [DocumentCommand.createSetWindingMode(Selection.create(doc, node), WindingOrder.NonZero)] : [];
+function windingCommands(doc, node, rule, count = node.curvesInterface.polyCurve.curveCount, before = 'evenodd') {
+    return count > 1 && rule && rule !== before
+        ? [DocumentCommand.createSetWindingMode(Selection.create(doc, node), rule === 'nonzero' ? WindingOrder.NonZero : WindingOrder.OddEven)] : [];
 }
 
 /** Os comandos só valem na página que estiver ativa (TESTED no 3.3.4): passa para a do nó. */
@@ -498,7 +550,7 @@ function addNodes(doc, definitions, target) {
 
 // --- aplicação do plano --------------------------------------------------------------------
 
-function updateCommands(factory, node, operation, applied) {
+function updateCommands(factory, node, operation, applied, shift) {
     const { doc } = factory, selection = Selection.create(doc, node), commands = [];
     const { set, reset = [] } = operation, isText = node.isTextNode;
     const geometry = set.geometry, matrix = node.transformInterface.transform;
@@ -506,7 +558,7 @@ function updateCommands(factory, node, operation, applied) {
     const outer = node.transformInterface.domainTransform, whole = outer.multiply(matrix);
     if (reset.includes('transform')) {
         const base = isText ? factory.placement(geometry ?? operation.current_geometry) : Transform.createIdentity();
-        commands.push(DocumentCommand.createTransform(selection, outer.multiply(base).multiply(whole.inverted)));
+        commands.push(DocumentCommand.createTransform(selection, outer.multiply(asTransform(shift ?? IDENTITY)).multiply(base).multiply(whole.inverted)));
     } else if (geometry && isText) {
         // Soma o deslocamento da origem ao que o utilizador tiver feito.
         const delta = factory.placement(operation.previous_geometry).inverted.multiply(factory.placement(geometry));
@@ -515,7 +567,7 @@ function updateCommands(factory, node, operation, applied) {
     }
     if (geometry && !isText)
         commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)),
-            ...windingCommands(doc, node, operation.rule, geometry.commands.filter(([op]) => op === 'M').length));
+            ...windingCommands(doc, node, operation.rule, geometry.commands.filter(([op]) => op === 'M').length, null));
     if ('text.content' in set) {
         // O texto novo herda a última formatação aplicada no Affinity, mesmo a de outro texto (TESTED
         // no 3.3.4): repõe-se a que este tinha.
@@ -530,7 +582,7 @@ function updateCommands(factory, node, operation, applied) {
             ? DocumentCommand.createFormatText(selection, StoryDelta.createBrushFill(factory.fill(set.fill)))
             : DocumentCommand.createSetBrushFill(selection, factory.fill(set.fill)));
         if (!isText)
-            commands.push(...windingCommands(doc, node, set.fill?.rule));
+            commands.push(...windingCommands(doc, node, set.fill?.rule, undefined, null));
     }
     if ('stroke' in set) {
         commands.push(DocumentCommand.createSetLineStyleDescriptor(selection, factory.line(set.stroke)));
@@ -570,7 +622,7 @@ function unitOf(node, container) {
  * Cria os objetos na folha ou no grupo da sua vista. O motor garante que cada vista ocupa um troço seguido da ordem de
  * pintura: agrupar não muda o que se vê. Sem `entry.views`, ou numa folha colocada antes de haver grupos, fica tudo solto.
  */
-function createObjects(factory, entry, container, nodes, created) {
+function createObjects(factory, entry, container, nodes, created, shifts) {
     const { doc } = factory, fresh = entry.action === 'create';
     const views = fresh || readTag(container, TAG_INSTANCE)?.views ? entry.views ?? [] : [];
     const viewOf = new Map(views.flatMap(view => view.objects.map(id => [id, view])));
@@ -588,7 +640,7 @@ function createObjects(factory, entry, container, nodes, created) {
     };
 
     for (let start = 0, end; start < created.length; start = end) {
-        const view = viewOf.get(created[start].object_id);
+        const view = viewOf.get(created[start].object_id), joins = view && groups.has(view.id);
         for (end = start + 1; end < created.length && viewOf.get(created[end].object_id) === view;)
             end += 1;
         const run = created.slice(start, end);
@@ -606,7 +658,8 @@ function createObjects(factory, entry, container, nodes, created) {
             executeAll(doc, settle(group.node, run[0], view));
         const added = addNodes(doc, run.map(o => factory.definition(o.source)), group ? group.node : container);
         // Nascem na posição da página; se a folha ou a vista foi movida, vão ter com ela.
-        const outer = added[0].transformInterface.domainTransform;
+        const shift = joins ? shifts.ofView(view.id) : shifts.ofView(null);
+        const outer = added[0].transformInterface.domainTransform.multiply(asTransform(shift ?? IDENTITY));
         if (matrixOf(outer).some((v, i) => v !== (i % 4 ? 0 : 1)))
             doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, added), outer));
         run.forEach((operation, i) => {
@@ -624,7 +677,7 @@ function createObjects(factory, entry, container, nodes, created) {
             }));
         run.forEach((operation, i) => {
             group?.holds.add(operation.object_id);
-            tags.push(tagCommand(doc, added[i], TAG_OBJECT, { id: operation.object_id, hash: operation.hash, applied: readNode(added[i]) }));
+            tags.push(tagCommand(doc, added[i], TAG_OBJECT, { id: operation.object_id, hash: operation.hash, applied: withoutShift(readNode(added[i]), shift) }));
         });
     }
     executeAll(doc, winding);
@@ -653,6 +706,7 @@ function openInstance(doc, plan, entry, containers) {
 function applyInstance(factory, plan, entry, { container, nodes }, project) {
     const { doc } = factory, operations = kind => entry.operations.filter(o => o.op === kind);
     goToSpreadOf(doc, container);
+    const shifts = userShifts(container, managedNodes(container));
 
     // 1. Apagar. O que o utilizador tiver posto dentro (uma textura recortada pela forma) sai primeiro.
     const gone = new Set(operations('delete').map(o => o.object_id));
@@ -668,11 +722,11 @@ function applyInstance(factory, plan, entry, { container, nodes }, project) {
     // Vai tudo num só passo do histórico, que no Affinity só guarda 1024.
     const tags = [], updates = operations('update').map(operation => {
         const { node, tag } = nodes.get(operation.object_id), applied = { ...tag.applied };
-        return { operation, node, tag, applied, commands: updateCommands(factory, node, operation, applied) };
+        return { operation, node, tag, applied, commands: updateCommands(factory, node, operation, applied, shifts.of(tag.id)) };
     });
     executeAll(doc, updates.flatMap(u => u.commands));
     for (const { operation, node, tag, applied } of updates) {
-        const current = readNode(node);
+        const current = withoutShift(readNode(node), shifts.of(tag.id));
         for (const name of [...Object.keys(operation.set), ...(operation.reset ?? [])])
             if (name in current && !(name === 'geometry' && node.isTextNode))
                 applied[name] = current[name];
@@ -701,7 +755,7 @@ function applyInstance(factory, plan, entry, { container, nodes }, project) {
     // 4. Criar tudo de uma vez e só mover os que não ficam no fim.
     const created = operations('create');
     if (created.length)
-        tags.push(...createObjects(factory, entry, container, nodes, created));
+        tags.push(...createObjects(factory, entry, container, nodes, created, shifts));
     const groups = viewGroups(container);
     for (const view of entry.views ?? []) { // nome novo no Archicad, se o utilizador não lhe tiver dado outro
         const group = groups.get(view.id);
@@ -711,9 +765,17 @@ function applyInstance(factory, plan, entry, { container, nodes }, project) {
     }
 
     // 5. As marcas da instância são o último passo: sem elas o motor não confirma nada.
-    const previous = readTag(container, TAG_INSTANCE) ?? {};
+    const previous = readTag(container, TAG_INSTANCE) ?? {}, { page } = entry;
+    if (page && !same(page, previous.page)) { // o Layout mudou de formato: o Fundo acompanha-o
+        const background = backgroundOf(container);
+        if (background)
+            tags.push(DocumentCommand.createSetCurves(background.curvesInterface, factory.curves(sheetCurve(page))));
+        if (previous.page)
+            factory.warnings.add(`${entry.name}: a folha passou a ter ${page.width_mm} × ${page.height_mm} mm no Archicad. `
+                + 'A página do documento não muda sozinha: acerte-a em Configuração do documento');
+    }
     tags.push(tagCommand(doc, container, TAG_INSTANCE, { ...previous, id: entry.destination_instance_id,
-        layout: entry.source_layout_guid, sync: plan.sync_id, project,
+        layout: entry.source_layout_guid, sync: plan.sync_id, project, ...(page ? { page } : {}),
         ...(entry.action === 'create' && entry.views ? { views: true } : {}) }));
     tags.push(tagCommand(doc, container, TAG_PENDING, null));
     return tags;
@@ -724,6 +786,8 @@ function applyInstance(factory, plan, entry, { container, nodes }, project) {
 const backgroundOf = container => container.children.toArray().find(node => readTag(node, TAG_BACKGROUND));
 
 /** Mostra, esconde ou cria o fundo branco de uma folha, por baixo de tudo e trancado para não se agarrar sem querer. */
+const sheetCurve = ({ width_mm: w, height_mm: h }) => [['M', 0, 0], ['L', w, 0], ['L', w, h], ['L', 0, h], ['Z']];
+
 function setBackground(doc, { node: container, objects }, sheet, visible) {
     let node = backgroundOf(container);
     if (!node && !visible)
@@ -731,18 +795,19 @@ function setBackground(doc, { node: container, objects }, sheet, visible) {
     touched = true;
     goToSpreadOf(doc, container);
     if (!node) {
-        const { width_mm: w, height_mm: h } = sheet;
         [node] = addNodes(doc, [new Factory(doc).definition({ type: 'path', fill: { rgba: [255, 255, 255, 255] }, stroke: null,
-            commands: [['M', 0, 0], ['L', w, 0], ['L', w, h], ['L', 0, h], ['Z']] })], container);
+            commands: sheetCurve(sheet) })], container);
         const first = container.children.toArray()[0], selection = Selection.create(doc, node);
         if (objects.length)
             doc.executeCommand(DocumentCommand.createMoveNodes(selection, first, NodeMoveType.Before, NodeChildType.Main));
-        const moved = commonMatrix(objects.filter(o => !o.node.isTextNode).map(o => matrixOf(o.node.transformInterface.transform)));
-        const inside = Transform.createIdentity(); // o utilizador pode ter movido a folha ou só os objetos dela
-        moved?.forEach((value, i) => { inside.data[i] = value; });
-        doc.executeCommand(DocumentCommand.createTransform(selection, node.transformInterface.domainTransform.multiply(inside)));
         executeAll(doc, [DocumentCommand.createSetDescription(selection, 'Fundo'), tagCommand(doc, node, TAG_BACKGROUND, {}),
             DocumentCommand.createSetEditable(selection, false)]);
+    }
+    if (visible) { // está trancado: não acompanha um Ctrl+A, nem o Layout que mudou de formato
+        const factory = new Factory(doc), selection = Selection.create(doc, node), { transform, domainTransform: outer } = node.transformInterface;
+        const wanted = outer.multiply(asTransform(userShifts(container, objects).ofView(null) ?? IDENTITY));
+        executeAll(doc, [DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(sheetCurve(sheet))),
+            DocumentCommand.createTransform(selection, wanted.multiply(outer.multiply(transform).inverted))]);
     }
     if (node.isVisible !== visible)
         doc.executeCommand(DocumentCommand.createSetVisibility(Selection.create(doc, node), visible));
@@ -1215,5 +1280,5 @@ function main() {
 if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
-    module.exports = { main, applyPlan, backgroundOf, commonMatrix, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-        hubFolder, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, strayObjects, viewGroups };
+    module.exports = { main, applyPlan, backgroundOf, commonShift, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
+        hubFolder, invert, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, strayObjects, viewGroups };
