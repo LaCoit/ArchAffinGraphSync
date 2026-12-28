@@ -77,3 +77,6 @@
 
 ## ADR-026 — Atualizar pelas Releases do GitHub
 **Estado:** aceite. O programa só pergunta qual é a última versão e só a instala depois de o utilizador aceitar. Exige o endereço deste repositório e o SHA-256 que o GitHub publica. A versão anterior é renomeada e só se apaga depois de a nova abrir. Sem assinatura digital, a confiança assenta na conta do GitHub: quem a controlar pode publicar uma versão. Publicar: etiqueta `vX.Y.Z` igual à versão do programa.
+
+## ADR-027 — O fundo é uma camada de cada folha
+**Estado:** aceite. O SDK 3.3.4 só deixa escolher a transparência da página ao criar o documento (FACT). O documento novo nasce transparente e o branco é um retângulo trancado, por baixo de tudo, dentro da folha: liga-se e desliga-se em qualquer altura e cada folha tem o seu. Tem marca própria (`graphicsync.background`) e o motor não o conhece, por isso nunca entra nas comparações. Num documento que já existia, o normal é não o pôr, para não tapar o trabalho do utilizador.

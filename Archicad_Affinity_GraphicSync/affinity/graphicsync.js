@@ -30,6 +30,7 @@ const { UnitType } = require('/units.js');
 const TAG_INSTANCE = 'graphicsync.instance';
 const TAG_OBJECT = 'graphicsync.object';
 const TAG_PENDING = 'graphicsync.pending'; // só existe enquanto uma sincronização está a meio
+const TAG_BACKGROUND = 'graphicsync.background'; // camada do utilizador: o motor não a conhece
 const EXCHANGE_VERSION = '1';
 const ENGINE_START_MS = 6000; // o motor dá sinal de vida de 2 em 2 segundos
 const ENGINE_LOST_MS = 30000;
@@ -123,6 +124,17 @@ function orderMoves(current, wanted) {
             moves.push(i ? [id, wanted[i - 1], false] : [id, first, true]);
     });
     return moves;
+}
+
+/** A matriz que mais se repete, ou null se a maioria não saiu do sítio. */
+function commonMatrix(matrices) {
+    const count = new Map();
+    for (const matrix of matrices) {
+        const key = JSON.stringify(matrix.map(v => Math.round(v * 1e4) / 1e4 + 0));
+        count.set(key, (count.get(key) ?? 0) + 1);
+    }
+    const [key] = [...count].sort((a, b) => b[1] - a[1])[0] ?? [];
+    return key && key !== '[1,0,0,0,1,0]' ? JSON.parse(key) : null;
 }
 
 const randomId = () => 'inst-' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
@@ -419,14 +431,16 @@ function updateCommands(factory, node, operation, applied) {
     const { doc } = factory, selection = Selection.create(doc, node), commands = [];
     const { set, reset = [] } = operation, isText = node.isTextNode;
     const geometry = set.geometry, matrix = node.transformInterface.transform;
+    // createTransform trabalha na página inteira; `outer` é o que o utilizador fez à folha ou ao grupo (TESTED no 3.3.4).
+    const outer = node.transformInterface.domainTransform, whole = outer.multiply(matrix);
     if (reset.includes('transform')) {
         const base = isText ? factory.placement(geometry ?? operation.current_geometry) : Transform.createIdentity();
-        commands.push(DocumentCommand.createTransform(selection, base.multiply(matrix.inverted)));
+        commands.push(DocumentCommand.createTransform(selection, outer.multiply(base).multiply(whole.inverted)));
     } else if (geometry && isText) {
         // Soma o deslocamento da origem ao que o utilizador tiver feito.
         const delta = factory.placement(operation.previous_geometry).inverted.multiply(factory.placement(geometry));
         applied.transform = multiply(applied.transform, matrixOf(delta));
-        commands.push(DocumentCommand.createTransform(selection, matrix.multiply(delta).multiply(matrix.inverted)));
+        commands.push(DocumentCommand.createTransform(selection, whole.multiply(delta).multiply(whole.inverted)));
     }
     if (geometry && !isText)
         commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)));
@@ -517,6 +531,8 @@ function applyInstance(factory, plan, entry, containers, project) {
     if (created.length) {
         const first = managedNodes(container)[0]?.node;
         const added = addNodes(doc, created.map(o => factory.definition(o.source)), container);
+        // Nascem na posição da página; se a folha foi movida, vão ter com ela.
+        doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, added), added[0].transformInterface.domainTransform));
         const winding = [];
         created.forEach((operation, i) => {
             nodes.set(operation.object_id, { node: added[i] });
@@ -542,6 +558,45 @@ function applyInstance(factory, plan, entry, containers, project) {
         layout: entry.source_layout_guid, sync: plan.sync_id, project }));
     tags.push(tagCommand(doc, container, TAG_PENDING, null));
     executeAll(doc, tags);
+}
+
+// --- fundo da folha ----------------------------------------------------------------------
+
+const backgroundOf = container => container.children.toArray().find(node => readTag(node, TAG_BACKGROUND));
+
+/** Mostra, esconde ou cria o fundo branco de uma folha, por baixo de tudo e trancado para não se agarrar sem querer. */
+function setBackground(doc, { node: container, objects }, sheet, visible) {
+    let node = backgroundOf(container);
+    if (!node && !visible)
+        return;
+    if (!node) {
+        const { width_mm: w, height_mm: h } = sheet;
+        [node] = addNodes(doc, [new Factory(doc).definition({ type: 'path', fill: { rgba: [255, 255, 255, 255] }, stroke: null,
+            commands: [['M', 0, 0], ['L', w, 0], ['L', w, h], ['L', 0, h], ['Z']] })], container);
+        const first = container.children.toArray()[0], selection = Selection.create(doc, node);
+        if (objects.length)
+            doc.executeCommand(DocumentCommand.createMoveNodes(selection, first, NodeMoveType.Before, NodeChildType.Main));
+        const moved = commonMatrix(objects.filter(o => !o.node.isTextNode).map(o => matrixOf(o.node.transformInterface.transform)));
+        const inside = Transform.createIdentity(); // o utilizador pode ter movido a folha ou só os objetos dela
+        moved?.forEach((value, i) => { inside.data[i] = value; });
+        doc.executeCommand(DocumentCommand.createTransform(selection, node.transformInterface.domainTransform.multiply(inside)));
+        executeAll(doc, [DocumentCommand.createSetDescription(selection, 'Fundo'), tagCommand(doc, node, TAG_BACKGROUND, {}),
+            DocumentCommand.createSetEditable(selection, false)]);
+    }
+    if (node.isVisible !== visible)
+        doc.executeCommand(DocumentCommand.createSetVisibility(Selection.create(doc, node), visible));
+}
+
+/** Pôr ou tirar o fundo de cada folha do documento. */
+function backgroundActions(doc, sheets) {
+    return findContainers(doc).flatMap(container => {
+        const sheet = sheets.find(s => s.guid === container.tag.layout), visible = !!backgroundOf(container.node)?.isVisible;
+        return sheet ? [{ label: `${visible ? 'Tirar' : 'Pôr'} o fundo branco: ${container.node.userDescription || sheetName(sheet)}`, run: () => {
+            setBackground(doc, container, sheet, !visible);
+            return [visible ? 'Fundo escondido. Se a página continuar branca, ligue o fundo transparente em Configuração do documento.'
+                : 'Fundo branco ligado.'];
+        } }] : [];
+    });
 }
 
 const pendingMarks = doc => findTagged(doc, TAG_PENDING).map(({ tag }) => tag);
@@ -793,17 +848,27 @@ function newDocument(sheet) {
     options.width = sheet.width_mm;
     options.height = sheet.height_mm;
     options.marginsEnabled = false;
+    options.isTransparentBackground = true; // o branco é a camada Fundo, que se pode esconder
     return Document.create(options);
 }
 
-function place(doc, sheet) {
+/** `background`: true ou false; sem valor, é branco só num documento novo, para não tapar o que já lá estiver. */
+function place(doc, sheet, background = !doc) {
     reachable(join(sheet.project, 'graphicsync.manifest.json')); // um projeto do Add-On fica ao lado do .pln
     if (Date.now() - lastBeat(sheet.project) > ENGINE_LOST_MS) // antes de criar um documento que ficaria vazio
         throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
     const target = doc ?? newDocument(sheet), plan = requestPlan(target, sheet.project, [sheet.guid])?.plan;
     if (!plan)
         return null;
-    return [...carryOut(target, sheet.project, plan), ...plan.warnings];
+    const lines = carryOut(target, sheet.project, plan);
+    const ids = plan.instances.map(i => i.destination_instance_id);
+    try {
+        findContainers(target).filter(c => ids.includes(c.tag.id) && c.tag.layout === sheet.guid)
+            .forEach(c => setBackground(target, c, sheet, background));
+    } catch (error) {
+        lines.push(`A folha foi colocada, mas sem o fundo (${error.message}).`);
+    }
+    return [...lines, ...plan.warnings];
 }
 
 /** Abre, em separadores próprios, a folha com as alterações marcadas. O documento não muda. */
@@ -851,8 +916,12 @@ function firstPlacement(doc) {
     const choices = [{ label: 'Folha:', options: sheetNames(sheets) }];
     if (doc)
         choices.push({ label: 'Onde:', options: ['Num documento novo, do tamanho da folha', 'Neste documento'] });
+    choices.push({ label: 'Fundo:', options: [...(doc ? ['Automático (branco só num documento novo)'] : []), 'Branco', 'Transparente'] });
     const chosen = choose([], choices);
-    return chosen && place(chosen[1] === 1 ? doc : null, sheets[chosen[0]]);
+    if (!chosen)
+        return null;
+    const background = doc ? [undefined, true, false][chosen[2]] : chosen[1] === 0;
+    return place(chosen[1] === 1 && doc ? doc : null, sheets[chosen[0]], background);
 }
 
 /** Documento já ligado: vê logo o que mudou e propõe atualizar. */
@@ -868,7 +937,11 @@ function update(doc, project) {
     if (!actions.length)
         actions.push({ label: 'Fechar', run: () => null });
     for (const sheet of sheetsOf(project))
-        actions.push({ label: `Colocar também: ${sheetName(sheet)}`, run: () => place(doc, sheet) });
+        actions.push({ label: `Colocar também: ${sheetName(sheet)}`, run: () => {
+            const chosen = choose([], [{ label: 'Fundo:', options: ['Transparente', 'Branco (tapa o que estiver por baixo)'] }]);
+            return chosen && place(doc, sheet, chosen[0] === 1);
+        } });
+    actions.push(...backgroundActions(doc, sheetsOf(project)));
     const ids = findContainers(doc).map(c => c.tag.id);
     if (new Set(ids).size < ids.length)
         actions.push({ label: 'Registar cópia (da seleção)', run: () => {
@@ -903,5 +976,5 @@ function main() {
 if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
-    module.exports = { main, applyPlan, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-        hubFolder, multiply, newDocument, orderMoves, readState, registerCopies, same, sheetNames };
+    module.exports = { main, applyPlan, backgroundOf, commonMatrix, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
+        hubFolder, multiply, newDocument, orderMoves, readState, registerCopies, same, setBackground, sheetNames };

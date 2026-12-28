@@ -60,6 +60,7 @@ O script aplica por esta ordem: apagar, atualizar no mesmo nó, ordenar, criar, 
 |---|---|---|
 | `graphicsync.instance` | Camada da instância | `id`, `layout`, `sync`, `from`, `project` |
 | `graphicsync.object` | Cada objeto | `id`, `hash`, `applied` |
+| `graphicsync.background` | Retângulo branco opcional de cada folha | vazio; o motor não o recebe |
 | `graphicsync.pending` | Camada, só durante a aplicação | `sync`, `created` |
 
 `graphicsync.instance.sync` só muda no último passo: sem isso, o motor não regista nada. Uma marca `pending` num documento parado significa anulação a meio: o script anula o resto antes de ler.

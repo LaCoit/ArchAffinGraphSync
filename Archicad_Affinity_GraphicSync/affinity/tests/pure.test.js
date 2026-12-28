@@ -9,7 +9,7 @@ const test = require('node:test');
 const source = readFileSync(join(__dirname, '..', 'graphicsync.js'), 'utf8');
 const loaded = { exports: {} };
 new Function('module', 'require', 'GRAPHICSYNC_TEST', source)(loaded, () => ({}), true);
-const { changedProperties, describePlan, familyCandidates, fontTraits, hash, multiply, orderMoves, same, sheetNames } = loaded.exports;
+const { changedProperties, describePlan, familyCandidates, fontTraits, hash, multiply, orderMoves, same, commonMatrix, sheetNames } = loaded.exports;
 
 test('multiplicar matrizes aplica primeiro a da direita', () => {
     assert.deepEqual(multiply([1, 0, 10, 0, 1, 5], [2, 0, 0, 0, 2, 0]), [2, 0, 10, 0, 2, 5]);
@@ -87,6 +87,13 @@ test('com vários projetos, a lista diz de qual é cada folha', () => {
     const casa = { project: 'C:\\Users\\X\\GraphicSync\\Casa', id: 'A.01', name: 'Planta' };
     assert.deepEqual(sheetNames([casa]), ['A.01 Planta']);
     assert.deepEqual(sheetNames([casa, { ...casa, project: 'C:\\Users\\X\\GraphicSync\\Loja', id: '' }]), ['Casa: A.01 Planta', 'Loja: Planta']);
+});
+
+test('o fundo acompanha uma folha deslocada', () => {
+    const still = [1, 0, 0, 0, 1, 0], moved = [1, 0, 50, 0, 1, 20];
+    assert.equal(commonMatrix([]), null);
+    assert.equal(commonMatrix([still, still, moved]), null);
+    assert.deepEqual(commonMatrix([moved, still, moved]), moved);
 });
 
 // O pacote é exportado à mão pelo Affinity (README.md): sem isto, ficava para trás quando o script muda.

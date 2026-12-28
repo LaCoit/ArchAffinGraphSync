@@ -311,6 +311,27 @@ def texts(session):
     check("nada fica por aplicar", s.plan()["instances"] == [])
 
 
+def moved(session):
+    """A folha inteira rodada, ampliada e deslocada pelo utilizador: o que vem depois tem de a acompanhar."""
+    s, check = session, session.check
+    s.js(NEW_DOCUMENT)
+    s.publish(*FIRST)
+    s.sync(place=[s.layout])
+    turn = NODE + """const c = G.findContainers(doc)[0], there = Transform.createTranslate(700, 90)
+        .multiply(Transform.createRotate(0.4)).multiply(Transform.createScale(1.7, 1.7));
+        const turn = t => doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, c.node), t));"""
+    s.js(turn + "turn(there); return null;")
+    data = s.publish(*FIRST[:3], samples.label("Cozinha", x=165, y=180), SHAPES, samples.label("Novo", x=300, y=120))
+    plan = s.sync()
+    s.js(turn + """G.setBackground(doc, c, { width_mm: 297, height_mm: 210 }, true); turn(there.inverted); return null;""")
+    check("folha deslocada: novos e alterados no sítio", (d := image_difference(data, s.image())) < 0.0003,
+          f"{d:.2%}; {[o['op'] for o in plan['instances'][0]['operations']]}")
+    box = s.js(turn + """const b = G.backgroundOf(c.node).getSpreadBaseBox(), e = doc.currentSpread.getSpreadExtents();
+        return [b.x, b.y, b.width - e.width, b.height - e.height].map(Math.round);""")
+    check("folha deslocada: o fundo cobre a folha", all(abs(v) <= 1 for v in box), str(box))
+    check("folha deslocada: nada fica por aplicar", s.plan()["instances"] == [])
+
+
 def exchange(session):
     """O script inteiro, com o motor a correr ao lado. Só as janelas são simuladas."""
     s, check = session, session.check
@@ -330,6 +351,17 @@ def exchange(session):
         check("nada para atualizar", said == ["Está tudo em dia."], str(said))
         tag = s.js(NODE + "return doc && G.findContainers(doc)[0].tag.project;")
         check("o documento lembra-se da pasta", tag == s.windows, tag)
+        look = NODE + """const c = G.findContainers(doc)[0], b = G.backgroundOf(c.node), kids = c.node.children.toArray();
+            return [!!b, !!b?.isVisible, b ? b.isEditable : null, kids[0].hasKey('graphicsync.background')];"""
+        before = s.js(look)
+        said = user(["Pôr o fundo"])
+        shown = s.js(look)
+        check("pôr o fundo branco, no fundo e trancado", not before[0] and shown == [True, True, False, True], f"{before} {shown} {said[-1]}")
+        user(["Tirar o fundo"])
+        hidden = s.js(look)
+        user(["Pôr o fundo"])
+        check("tirar e voltar a pôr usa a mesma camada", hidden[:2] == [True, False] and s.js(look) == shown
+              and s.plan()["instances"] == [], str(hidden))
         # Só se exporta o PDF por cima: é o motor que dá pela mudança.
         s.pdf.write_bytes(sheet(*[p.replace("Cozinha", "Sala") for p in FIRST]))
         said = user(["Ver primeiro"])
@@ -360,6 +392,11 @@ def exchange(session):
             d.saveAs(DESKTOP + '\\\\graphicsync-teste-a0.af'); return found;""".replace("DESKTOP", json.dumps(s.windows.rsplit("\\", 2)[0])))
         check("documento novo com o tamanho da folha", size[:2] == ["", 300] and abs(size[2] - 1189) < 0.2
               and abs(size[3] - 841) < 0.2, str(size))
+        said = user(["Planta", "Num documento novo", "Branco"])
+        fresh = s.js(look)
+        s.js("const d = Document.current; d.saveAs(DESKTOP + '\\\\graphicsync-teste-branco.af'); return null;".replace(
+            "DESKTOP", json.dumps(s.windows.rsplit("\\", 2)[0])))
+        check("documento novo com a camada Fundo", "Feito" in said[-1] and fresh == [True, True, False, True], f"{fresh} {said[-1]}")
     finally:
         engine.terminate()
         engine.wait()
@@ -459,14 +496,14 @@ def real(session, pdf, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "texts", "exchange", "pictures", "stress"))
+    parser.add_argument("--only", choices=("cycle", "texts", "moved", "exchange", "pictures", "stress"))
     parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
     parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    tests = [("cycle", run), ("texts", texts), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
+    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
     if args.pdf:
         tests = [("real", lambda s: real(s, args.pdf, args.revision))]
     for name, test in tests:

@@ -101,3 +101,7 @@ Novo: `importar.bat` (arrastar PDFs, sem o Add-On) e `docs/11_TESTAR_NO_WINDOWS.
 - O programa avisa quando há versão nova no GitHub e atualiza-se quando se aceita, conferindo o SHA-256 (ADR-026).
 - Avisa se o Add-On instalado no Archicad for de outra versão.
 - Os projetos que já existem continuam onde estão.
+
+## 0.12.0 — 28-12-2026
+- Fundo branco ou transparente em cada folha, ao colocar e durante a edição. É a camada **Fundo**, que o Archicad nunca altera (ADR-027).
+- Corrigido: numa folha movida, rodada ou ampliada no Affinity, os objetos novos vindos do Archicad apareciam na posição antiga, e um texto deslocado podia ficar fora do sítio.
