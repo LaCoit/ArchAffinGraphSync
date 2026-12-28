@@ -30,6 +30,7 @@ const { UnitType } = require('/units.js');
 const TAG_INSTANCE = 'graphicsync.instance';
 const TAG_OBJECT = 'graphicsync.object';
 const TAG_PENDING = 'graphicsync.pending'; // só existe enquanto uma sincronização está a meio
+const TAG_VIEW = 'graphicsync.view'; // grupo com os objetos de uma vista do Archicad
 const TAG_BACKGROUND = 'graphicsync.background'; // camada do utilizador: o motor não a conhece
 const EXCHANGE_VERSION = '1';
 const ENGINE_START_MS = 6000; // o motor dá sinal de vida de 2 em 2 segundos
@@ -124,6 +125,15 @@ function orderMoves(current, wanted) {
             moves.push(i ? [id, wanted[i - 1], false] : [id, first, true]);
     });
     return moves;
+}
+
+/** Reordenar por níveis: primeiro a folha (cada grupo conta como um só), depois o interior de cada grupo. */
+function orderSteps(current, wanted, groupOf) {
+    const outer = ids => [...new Set(ids.map(id => groupOf(id) ?? id))], here = new Set(current);
+    const known = wanted.filter(id => here.has(id)), steps = [[outer(current), outer(known)]];
+    for (const group of new Set(current.map(groupOf).filter(Boolean)))
+        steps.push([current.filter(id => groupOf(id) === group), known.filter(id => groupOf(id) === group)]);
+    return steps;
 }
 
 /** A matriz que mais se repete, ou null se a maioria não saiu do sítio. */
@@ -228,6 +238,23 @@ function managedNodes(container) {
     };
     visit(container);
     return found;
+}
+
+/** Grupos das vistas desta folha: id da vista -> { node, name, holds: ids dos objetos que tem dentro }. */
+function viewGroups(container) {
+    const groups = new Map();
+    const visit = parent => {
+        for (const child of parent.children.toArray()) {
+            if (child.hasKey(TAG_OBJECT) || child.hasKey(TAG_INSTANCE) || !child.children)
+                continue;
+            const tag = readTag(child, TAG_VIEW);
+            if (tag && !groups.has(tag.id))
+                groups.set(tag.id, { node: child, name: tag.name, holds: new Set(managedNodes(child).map(o => o.tag.id)) });
+            visit(child);
+        }
+    };
+    visit(container);
+    return groups;
 }
 
 function findTagged(doc, key) {
@@ -483,6 +510,71 @@ function updateCommands(factory, node, operation, applied) {
     return commands;
 }
 
+const moveNode = (doc, node, target, type) =>
+    doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, node), target, type, NodeChildType.Main));
+
+/**
+ * Cria os objetos na folha ou no grupo da sua vista. O motor garante que cada vista ocupa um troço seguido da ordem de
+ * pintura: agrupar não muda o que se vê. Sem `entry.views`, ou numa folha colocada antes de haver grupos, fica tudo solto.
+ */
+function createObjects(factory, entry, container, nodes, created) {
+    const { doc } = factory, fresh = entry.action === 'create';
+    const views = fresh || readTag(container, TAG_INSTANCE)?.views ? entry.views ?? [] : [];
+    const viewOf = new Map(views.flatMap(view => view.objects.map(id => [id, view])));
+    const existing = managedNodes(container), groups = viewGroups(container), known = new Set(existing.map(o => o.tag.id));
+    const first = existing[0]?.node, winding = [], tags = [];
+
+    // O vizinho pode estar dentro do grupo de outra vista: nesse caso conta o grupo, não o objeto.
+    const beside = (id, own) => {
+        const view = viewOf.get(id), group = view && view !== own && groups.get(view.id);
+        return group?.holds.has(id) ? group.node : nodes.get(id).node;
+    };
+    const settle = (node, operation, own) => {
+        const target = operation.after ? beside(operation.after, own) : first && beside(existing[0].tag.id, own);
+        if (target)
+            moveNode(doc, node, target, operation.after ? NodeMoveType.After : NodeMoveType.Before);
+    };
+
+    for (let start = 0, end; start < created.length; start = end) {
+        const view = viewOf.get(created[start].object_id);
+        for (end = start + 1; end < created.length && viewOf.get(created[end].object_id) === view;)
+            end += 1;
+        const run = created.slice(start, end);
+        // Uma vista cujos objetos já existem fora de um grupo foi desagrupada pelo utilizador: não se volta a agrupar.
+        if (view && !groups.has(view.id) && !view.objects.some(id => known.has(id))) {
+            const [node] = addNodes(doc, [ContainerNodeDefinition.create(view.name)], container);
+            if (!fresh)
+                settle(node, run[0], view);
+            tags.push(tagCommand(doc, node, TAG_VIEW, { id: view.id, name: view.name }));
+            groups.set(view.id, { node, name: view.name, holds: new Set() });
+        }
+        const group = view && groups.get(view.id), inside = group && [...group.holds];
+        const added = addNodes(doc, run.map(o => factory.definition(o.source)), group ? group.node : container);
+        // Nascem na posição da página; se a folha ou a vista foi movida, vão ter com ela.
+        doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, added), added[0].transformInterface.domainTransform));
+        run.forEach((operation, i) => {
+            nodes.set(operation.object_id, { node: added[i] });
+            if (operation.source.type !== 'text')
+                winding.push(...windingCommands(doc, added[i], operation.source.fill));
+        });
+        if (!fresh)
+            run.forEach((operation, i) => {
+                if (!group)
+                    settle(added[i], operation, null);
+                else if (operation.after && viewOf.get(operation.after) === view)
+                    moveNode(doc, added[i], nodes.get(operation.after).node, NodeMoveType.After);
+                else if (inside.length)
+                    moveNode(doc, added[i], nodes.get(inside[0]).node, NodeMoveType.Before);
+            });
+        run.forEach((operation, i) => {
+            group?.holds.add(operation.object_id);
+            tags.push(tagCommand(doc, added[i], TAG_OBJECT, { id: operation.object_id, hash: operation.hash, applied: readNode(added[i]) }));
+        });
+    }
+    executeAll(doc, winding);
+    return tags;
+}
+
 /** `project`: a pasta tal como o Affinity a vê; numa unidade de rede o motor pode vê-la com outro nome. */
 function applyInstance(factory, plan, entry, containers, project) {
     const { doc } = factory;
@@ -521,41 +613,31 @@ function applyInstance(factory, plan, entry, containers, project) {
     // 3. Ordem dos que já existiam.
     if (entry.order) {
         const current = [...nodes.keys()].filter(id => !operations('delete').some(o => o.object_id === id));
-        for (const [id, neighbour, isBefore] of orderMoves(current, entry.order))
-            doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, nodes.get(id).node),
-                nodes.get(neighbour).node, isBefore ? NodeMoveType.Before : NodeMoveType.After, NodeChildType.Main));
+        const units = new Map(); // o grupo de uma vista move-se inteiro; lá dentro ordenam-se os objetos
+        for (const [id, { node, holds }] of viewGroups(container))
+            holds.forEach(object => units.set(object, { key: `vista ${id}`, node }));
+        const byKey = new Map([...units.values()].map(u => [u.key, u.node])), nodeOf = id => byKey.get(id) ?? nodes.get(id).node;
+        for (const [ids, wanted] of orderSteps(current, entry.order, id => units.get(id)?.key))
+            for (const [id, neighbour, isBefore] of orderMoves(ids, wanted))
+                moveNode(doc, nodeOf(id), nodeOf(neighbour), isBefore ? NodeMoveType.Before : NodeMoveType.After);
     }
 
     // 4. Criar tudo de uma vez e só mover os que não ficam no fim.
     const created = operations('create');
-    if (created.length) {
-        const first = managedNodes(container)[0]?.node;
-        const added = addNodes(doc, created.map(o => factory.definition(o.source)), container);
-        // Nascem na posição da página; se a folha foi movida, vão ter com ela.
-        doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, added), added[0].transformInterface.domainTransform));
-        const winding = [];
-        created.forEach((operation, i) => {
-            nodes.set(operation.object_id, { node: added[i] });
-            if (operation.source.type !== 'text')
-                winding.push(...windingCommands(doc, added[i], operation.source.fill));
-        });
-        executeAll(doc, winding);
-        if (entry.action === 'update')
-            for (const operation of created) {
-                const { node } = nodes.get(operation.object_id);
-                const target = operation.after ? nodes.get(operation.after).node : first;
-                if (target)
-                    doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, node), target,
-                        operation.after ? NodeMoveType.After : NodeMoveType.Before, NodeChildType.Main));
-            }
-        created.forEach((operation, i) => tags.push(tagCommand(doc, added[i], TAG_OBJECT,
-            { id: operation.object_id, hash: operation.hash, applied: readNode(added[i]) })));
+    if (created.length)
+        tags.push(...createObjects(factory, entry, container, nodes, created));
+    for (const view of entry.views ?? []) { // nome novo no Archicad, se o utilizador não lhe tiver dado outro
+        const group = viewGroups(container).get(view.id);
+        if (group && group.name !== view.name && group.node.userDescription === group.name)
+            tags.push(DocumentCommand.createSetDescription(Selection.create(doc, group.node), view.name),
+                tagCommand(doc, group.node, TAG_VIEW, { id: view.id, name: view.name }));
     }
 
     // 5. As marcas da instância são o último passo: sem elas o motor não confirma nada.
     const previous = readTag(container, TAG_INSTANCE) ?? {};
     tags.push(tagCommand(doc, container, TAG_INSTANCE, { ...previous, id: entry.destination_instance_id,
-        layout: entry.source_layout_guid, sync: plan.sync_id, project }));
+        layout: entry.source_layout_guid, sync: plan.sync_id, project,
+        ...(entry.action === 'create' && entry.views ? { views: true } : {}) }));
     tags.push(tagCommand(doc, container, TAG_PENDING, null));
     executeAll(doc, tags);
 }
@@ -977,4 +1059,4 @@ if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
     module.exports = { main, applyPlan, backgroundOf, commonMatrix, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-        hubFolder, multiply, newDocument, orderMoves, readState, registerCopies, same, setBackground, sheetNames };
+        hubFolder, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, viewGroups };

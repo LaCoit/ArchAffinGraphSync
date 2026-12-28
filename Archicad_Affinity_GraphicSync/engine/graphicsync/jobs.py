@@ -3,7 +3,7 @@ import hashlib
 import traceback
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from . import GraphicSyncError
+from . import GraphicSyncError, views
 from .matching import match_objects
 from .pdf_scene import object_hash, read_scene, scene_hash
 from .store import Project, read_json, safe_name, write_atomic, write_json
@@ -137,6 +137,7 @@ def accept_layout(project, info, data):
         for item in previous_objects:
             if item["status"] in ("new", "changed"):
                 item["status"] = "unchanged"
+        views.update_layout(project, layout, info.get("drawings"))
         if unresolved:
             warnings.append(f"{unresolved} objetos continuam por resolver")
         project.save()
@@ -166,6 +167,7 @@ def accept_layout(project, info, data):
         orientation="landscape" if page["width_mm"] > page["height_mm"] else "portrait", warnings=warnings)
     project.manifest["objects"] = [
         o for o in project.manifest["objects"] if o["source_layout_guid"] != guid] + rows
+    views.update_layout(project, layout, info.get("drawings"))
 
     # O manifesto é o último a mudar: se algo falhar antes, repetir o job corrige.
     write_atomic(project.root / output, data)

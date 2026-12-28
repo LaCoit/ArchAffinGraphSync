@@ -9,7 +9,7 @@ const test = require('node:test');
 const source = readFileSync(join(__dirname, '..', 'graphicsync.js'), 'utf8');
 const loaded = { exports: {} };
 new Function('module', 'require', 'GRAPHICSYNC_TEST', source)(loaded, () => ({}), true);
-const { changedProperties, describePlan, familyCandidates, fontTraits, hash, multiply, orderMoves, same, commonMatrix, sheetNames } = loaded.exports;
+const { changedProperties, describePlan, familyCandidates, fontTraits, hash, multiply, orderMoves, same, commonMatrix, orderSteps, sheetNames } = loaded.exports;
 
 test('multiplicar matrizes aplica primeiro a da direita', () => {
     assert.deepEqual(multiply([1, 0, 10, 0, 1, 5], [2, 0, 0, 0, 2, 0]), [2, 0, 10, 0, 2, 5]);
@@ -94,6 +94,13 @@ test('o fundo acompanha uma folha deslocada', () => {
     assert.equal(commonMatrix([]), null);
     assert.equal(commonMatrix([still, still, moved]), null);
     assert.deepEqual(commonMatrix([moved, still, moved]), moved);
+});
+
+test('reordenar move o grupo de uma vista inteiro', () => {
+    const group = id => ({ a: 'A', b: 'A', c: 'B', d: 'B' })[id];
+    assert.deepEqual(orderSteps(['x', 'a', 'b', 'c', 'd'], ['c', 'd', 'b', 'a', 'x', 'novo'], group),
+        [[['x', 'A', 'B'], ['B', 'A', 'x']], [['a', 'b'], ['b', 'a']], [['c', 'd'], ['c', 'd']]]);
+    assert.deepEqual(orderSteps(['a', 'b'], ['b', 'a'], () => undefined), [[['a', 'b'], ['b', 'a']]]);
 });
 
 // O pacote é exportado à mão pelo Affinity (README.md): sem isto, ficava para trás quando o script muda.

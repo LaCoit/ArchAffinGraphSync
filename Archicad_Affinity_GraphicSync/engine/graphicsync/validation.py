@@ -103,12 +103,16 @@ def check_references(m, errors):
     instances = index("instances", "destination_instance_id")
     index("overrides", "destination_instance_id", "source_object_id", "property")
 
+    views = {(row["source_layout_guid"], v["view_id"]) for row in m["layouts"] for v in row.get("views", [])}
     for i, o in enumerate(m["objects"]):
         layout, parent = o["source_layout_guid"], o.get("source_parent_id")
         if (layout,) not in layouts:
             errors.append(f"$.objects[{i}]: Layout inexistente {layout!r}")
         if parent is not None and (layout, parent) not in objects:
             errors.append(f"$.objects[{i}]: pai inexistente {parent!r}")
+        view = o.get("source_view_id")
+        if view is not None and (layout, view) not in views:
+            errors.append(f"$.objects[{i}]: vista inexistente {view!r}")
 
     for i, inst in enumerate(m["instances"]):
         where, layout = f"$.instances[{i}]", inst["source_layout_guid"]

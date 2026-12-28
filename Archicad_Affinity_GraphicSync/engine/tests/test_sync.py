@@ -82,7 +82,7 @@ class SyncCase(unittest.TestCase):
 
     # --- ajudas ----------------------------------------------------------------
 
-    def job(self, pdfs, job_id=None, project_id="projeto", **changes):
+    def job(self, pdfs, job_id=None, project_id="projeto", drawings=None, **changes):
         self.jobs += 1
         job_id = job_id or f"job-{self.jobs}"
         staging = self.root / ".staging" / job_id
@@ -92,7 +92,8 @@ class SyncCase(unittest.TestCase):
             if data is not None:
                 (staging / f"{guid}.pdf").write_bytes(data)
             layouts.append({"source_layout_guid": guid, "source_layout_name": "Planta", "source_layout_id": "A.01",
-                            "output_file": f"{guid}.pdf", "page_width_mm": 297, "page_height_mm": 210})
+                            "output_file": f"{guid}.pdf", "page_width_mm": 297, "page_height_mm": 210,
+                            **({} if drawings is None else {"drawings": drawings})})
         job = {"protocol_version": "0.4", "command": "process_published_layouts", "job_id": job_id,
                "project_id": project_id, "archicad_version": "30", "project_directory": str(self.root),
                "staging_directory": str(staging), "published_layouts": layouts, **changes}
@@ -100,8 +101,8 @@ class SyncCase(unittest.TestCase):
         path.write_text(json.dumps(job), encoding="utf-8")
         return path
 
-    def publish(self, data, guid=LAYOUT):
-        response = process_job(self.job({guid: data}))
+    def publish(self, data, guid=LAYOUT, drawings=None):
+        response = process_job(self.job({guid: data}, drawings=drawings))
         self.assertEqual(response["status"], "success", response)
         return response
 

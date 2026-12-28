@@ -168,6 +168,36 @@
           "items": {
             "type": "string"
           }
+        },
+        "views": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "view_id",
+              "name",
+              "bounds_mm"
+            ],
+            "properties": {
+              "view_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "bounds_mm": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 4,
+                "maxItems": 4
+              }
+            }
+          }
         }
       }
     },
@@ -226,6 +256,12 @@
         },
         "source_properties": {
           "type": "object"
+        },
+        "source_view_id": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

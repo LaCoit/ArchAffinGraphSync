@@ -245,8 +245,7 @@ void ReadLayoutData (LayoutItem& layout, Report& report)
 	layout.data.sourceLayoutName = LayoutNameWithoutId (ToUtf8 (GS::UniString (info.layoutName)), layout.data.sourceLayoutId);
 
 	report.Add ("layout " + layout.data.sourceLayoutGuid + " \"" + layout.Label () + "\" "
-		+ FormatMillimetres (info.sizeX) + "x" + FormatMillimetres (info.sizeY) + " mm, margens " + FormatMillimetres (info.leftMargin) + " " + FormatMillimetres (info.topMargin) + " " + FormatMillimetres (info.rightMargin) + " "
-		+ FormatMillimetres (info.bottomMargin) + ", layoutPageNumber=" + std::to_string (info.layoutPageNumber));
+		+ FormatMillimetres (info.sizeX) + "x" + FormatMillimetres (info.sizeY) + " mm, layoutPageNumber=" + std::to_string (info.layoutPageNumber));
 }
 
 
@@ -348,17 +347,13 @@ void ReadDrawings (LayoutItem& layout, Report& report)
 		PlacedDrawing drawing;
 		drawing.guid = ToGuidText (guid);
 		drawing.name = name;
+		// Em metros, com a origem no canto inferior esquerdo da folha, sem contar as margens (TESTED no 30).
 		drawing.left = box.xMin * 1000.0;
 		drawing.right = box.xMax * 1000.0;
 		drawing.top = layout.data.pageHeightMm - box.yMax * 1000.0;
 		drawing.bottom = layout.data.pageHeightMm - box.yMin * 1000.0;
-		API_Box3D full = {};
-		ACAPI_Element_CalcBounds (&element.header, &full);
-		const auto mm = [] (double metres) { return FormatMillimetres (metres * 1000.0) + " "; };
-		report.Add ("vista " + drawing.guid + " em \"" + layout.Label () + "\": \"" + name + "\" bounds " + mm (box.xMin) + mm (box.yMin) + mm (box.xMax) + mm (box.yMax)
-			+ "calc " + mm (full.xMin) + mm (full.yMin) + mm (full.xMax) + mm (full.yMax) + "pos " + mm (element.drawing.pos.x) + mm (element.drawing.pos.y)
-			+ "ordem " + std::to_string (element.drawing.sortIndex) + " angulo " + std::to_string (element.drawing.angle) + " cortado " + std::to_string (element.drawing.isCutWithFrame)
-			+ " nome " + element.drawing.name);
+		report.Add ("vista " + drawing.guid + " em \"" + layout.Label () + "\": \"" + name + "\" " + FormatMillimetres (drawing.left) + " "
+			+ FormatMillimetres (drawing.top) + " " + FormatMillimetres (drawing.right) + " " + FormatMillimetres (drawing.bottom) + " mm");
 		layout.data.drawings.push_back (drawing);
 	}
 }

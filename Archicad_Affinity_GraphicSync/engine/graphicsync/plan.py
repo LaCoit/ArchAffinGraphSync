@@ -320,8 +320,18 @@ def plan_instance(project, instance, scanned, plan):
         "action": "update", "destination_instance_id": instance_id, "source_layout_guid": guid,
         "name": name, "source_hash": layout["source_hash"], "base_sync_id": scanned.get("last_sync_id"),
         "base_object_ids": ids, "operations": operations, "order": order,
-        "images": project.images_directory(guid),
+        "images": project.images_directory(guid), "views": view_objects(project, guid),
     }
+
+
+def view_objects(project, guid):
+    """As vistas do Archicad no Layout e os objetos de cada uma, por ordem de pintura."""
+    views = [{"id": v["view_id"], "name": v["name"], "objects": []} for v in project.layout(guid).get("views", [])]
+    by_id = {v["id"]: v["objects"] for v in views}
+    for item in project.objects(guid):
+        if item["status"] != "removed" and item.get("source_view_id") in by_id:
+            by_id[item["source_view_id"]].append(item["source_object_id"])
+    return [v for v in views if v["objects"]]
 
 
 def known_revisions(project, guid, needed):
@@ -424,7 +434,7 @@ def plan_new_instance(project, guid, warn):
         "action": "create", "destination_instance_id": f"inst-{uuid.uuid4().hex[:16]}", "source_layout_guid": guid,
         "name": layout["source_layout_name"], "source_hash": layout["source_hash"], "base_sync_id": None,
         "base_object_ids": [], "operations": operations, "order": None,
-        "images": project.images_directory(guid),
+        "images": project.images_directory(guid), "views": view_objects(project, guid),
         "page": {"width_mm": layout["page_width_mm"], "height_mm": layout["page_height_mm"]},
     }
 
