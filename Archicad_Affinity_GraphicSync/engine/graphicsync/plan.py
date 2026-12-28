@@ -136,6 +136,7 @@ def make_plan(project, state, document_path=None, place=(), change=None):
     seen = {}
     for scanned in state["instances"]:
         seen.setdefault(scanned["destination_instance_id"], []).append(scanned)
+    check_owner(project, document, [copies[0] for copies in seen.values() if len(copies) == 1])
     for instance_id, copies in seen.items():
         if len(copies) > 1:
             names = ", ".join(f"'{c.get('name') or '?'}'" for c in copies)
@@ -170,6 +171,19 @@ def make_plan(project, state, document_path=None, place=(), change=None):
     return plan
 
 
+def check_owner(project, document, instances):
+    """Coladas de outro documento, ou cópias registadas e fechadas sem guardar: partilhar o ID misturava os dois."""
+    owners = {i["destination_instance_id"]: i["destination_document_id"] for i in project.manifest["instances"]}
+    here = document["destination_document_id"]
+    found = [i for i in instances if owners.get(i["destination_instance_id"], here) != here]
+    if found:
+        names = ", ".join(f"'{i.get('name') or 'sem nome'}'" for i in found[:5]) + (f" e mais {len(found) - 5}" if len(found) > 5 else "")
+        raise GraphicSyncError("instance_elsewhere", (
+            f"A folha {names} é uma cópia de outro documento e ainda usa o ID dele." if len(found) == 1 else
+            f"As folhas {names} são cópias de outro documento e ainda usam os IDs dele."),
+            instances=[i["destination_instance_id"] for i in found])
+
+
 def adopt_instance(project, document, scanned, warn):
     """Linha do manifesto para uma instância lida; regista cópias marcadas pelo Adapter."""
     instance_id, name = scanned["destination_instance_id"], scanned.get("name") or "sem nome"
@@ -190,10 +204,6 @@ def adopt_instance(project, document, scanned, warn):
         project.manifest["instances"].append(row)
         project.manifest["overrides"] += [
             {**o, "destination_instance_id": instance_id} for o in project.overrides(origin_id)]
-    elif row["destination_document_id"] != document["destination_document_id"]:
-        # Colada de outro documento, ou cópia registada e fechada sem guardar: partilhar o ID misturava os dois.
-        raise GraphicSyncError("instance_elsewhere", f"A folha '{name}' é uma cópia de outro documento e ainda usa o ID dele.",
-                               instances=[instance_id])
     if row["source_layout_guid"] != scanned["source_layout_guid"]:
         warn(f"'{name}' aponta para um Layout diferente do registado; foi ignorada.")
         return None
@@ -268,7 +278,7 @@ def plan_instance(project, instance, scanned, plan):
     ours = by_id.keys() | {a["source_object_id"] for a in instance["applied_objects"]}
     foreign = set(ids) - ours
     if foreign:  # arrastados ou colados de outra folha: não são desta, não se mexe neles
-        warn(f"'{name}' tem {len(foreign)} objetos que vieram de outra folha; ficaram como estão.")
+        warn(f"'{name}' tem {len(foreign)} objetos que não são desta versão da folha (vieram de outra folha, ou de um documento antigo); ficaram como estão. Se não os quiser, apague-os.")
         scanned = {**scanned, "objects": [o for o in scanned["objects"] if o["source_object_id"] in ours]}
     read_local_changes(project, instance, scanned, blocked, warn)
 
@@ -480,9 +490,12 @@ def confirm_plan(project, state, late=False):
             continue
         for entry in plan["instances"]:
             instance = scanned.get(entry["destination_instance_id"])
+            if not project.find("layouts", source_layout_guid=entry["source_layout_guid"]):
+                continue  # o projeto voltou a uma cópia de segurança anterior a esta folha
             if instance and instance.get("last_sync_id") == sync_id:
                 row = project.find("instances", destination_instance_id=entry["destination_instance_id"])
                 if row is None or row.get("last_sync_id") != sync_id:
+                    plan["destination_document_id"] = planned_document(project, plan, state)
                     confirm_instance(project, plan, entry, instance, row, sync_id, late)
                     confirmed.append(entry["destination_instance_id"])
     if confirmed:
@@ -491,6 +504,19 @@ def confirm_plan(project, state, late=False):
         project.manifest["last_sync_utc"] = now()
         project.save()
     return confirmed
+
+
+def planned_document(project, plan, state):
+    """ID do documento do plano. Falta no manifesto se este voltou a uma cópia de segurança anterior."""
+    rows, path = project.manifest["destination_documents"], state["document"].get("path") or None
+    if not project.find("destination_documents", destination_document_id=plan["destination_document_id"]):
+        same = next((d for d in rows if d["affinity_persistent_uuid"] == plan["document_uuid"]
+                     and same_path(d["document_path"] or "", path or "")), None)
+        if same:
+            return same["destination_document_id"]
+        rows.append({"destination_document_id": plan["destination_document_id"],
+                     "affinity_persistent_uuid": plan["document_uuid"], "document_path": path})
+    return plan["destination_document_id"]
 
 
 def confirm_instance(project, plan, entry, scanned, row, sync_id, late):

@@ -574,7 +574,7 @@ function createObjects(factory, entry, container, nodes, created) {
     const { doc } = factory, fresh = entry.action === 'create';
     const views = fresh || readTag(container, TAG_INSTANCE)?.views ? entry.views ?? [] : [];
     const viewOf = new Map(views.flatMap(view => view.objects.map(id => [id, view])));
-    const existing = managedNodes(container), groups = viewGroups(container), known = new Set(existing.map(o => o.tag.id));
+    const existing = managedNodes(container).filter(o => nodes.has(o.tag.id)), groups = viewGroups(container), known = new Set(existing.map(o => o.tag.id));
     const first = existing[0]?.node, winding = [], tags = [];
 
     // O vizinho pode estar dentro do grupo de outra vista: nesse caso conta o grupo, não o objeto.
@@ -597,7 +597,8 @@ function createObjects(factory, entry, container, nodes, created) {
             const [node] = addNodes(doc, [ContainerNodeDefinition.create(view.name)], container);
             if (!fresh)
                 executeAll(doc, settle(node, run[0], view));
-            tags.push(tagCommand(doc, node, TAG_VIEW, { id: view.id, name: view.name }));
+            // Já: é pela marca que os objetos seguintes sabem que não devem sair do grupo.
+            executeAll(doc, [tagCommand(doc, node, TAG_VIEW, { id: view.id, name: view.name })]);
             groups.set(view.id, { node, name: view.name, holds: new Set() });
         }
         const group = view && groups.get(view.id), inside = group && [...group.holds];
@@ -681,7 +682,12 @@ function applyInstance(factory, plan, entry, { container, nodes }, project) {
     // 3. Ordem dos que já existiam.
     if (entry.order) {
         // O que o utilizador agrupou fica onde ele o pôs.
-        const grouped = node => !unitOf(node, container).isSameNode(node);
+        const grouped = node => {
+            for (let up = node.parent; up && !up.isSameNode(container); up = up.parent)
+                if (!up.hasKey(TAG_VIEW))
+                    return true;
+            return false;
+        };
         const current = [...nodes.keys()].filter(id => !gone.has(id) && !grouped(nodes.get(id).node));
         const units = new Map(); // o grupo de uma vista move-se inteiro; lá dentro ordenam-se os objetos
         for (const [id, { node, holds }] of viewGroups(container))

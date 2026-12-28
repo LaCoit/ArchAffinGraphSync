@@ -332,8 +332,10 @@ private:
 void ReadDrawings (LayoutItem& layout, Report& report)
 {
 	API_DatabaseInfo current = {};
-	if (ACAPI_Database_GetCurrentDatabase (&current) != NoError || ToGuidText (current.databaseUnId.elemSetId) != ToGuidText (layout.database.elemSetId))
+	if (ACAPI_Database_GetCurrentDatabase (&current) != NoError || ToGuidText (current.databaseUnId.elemSetId) != ToGuidText (layout.database.elemSetId)) {
+		report.Add ("vistas por ler, a folha não abriu: " + layout.data.Label ());
 		return;		// a folha não abriu: os desenhos que aqui estão são de outra
+	}
 	GS::Array<API_Guid> drawings;
 	if (ACAPI_Element_GetElemList (API_DrawingID, &drawings) != NoError)
 		return;

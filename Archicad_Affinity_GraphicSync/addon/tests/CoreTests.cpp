@@ -238,6 +238,14 @@ static void TestFiles (const fs::path& root)
 	// Ficheiro vazio ou ilegível: nunca outra pasta em silêncio.
 	Put (place / "Torre" / "addon-project-id.txt", "");
 	CHECK (LocateProject (person, root / "Torre.pln").directory == place / "Torre" && LocateProject (person, root / "Torre.pln").otherPln.empty ());
+#ifndef _WIN32
+	// Ocupado: pode ser o deste .pln, com outro nome.
+	Put (place / "Ponte" / "addon-project-id.txt", "x");
+	fs::permissions (place / "Ponte" / "addon-project-id.txt", fs::perms::none);
+	CHECK (Throws ([&] { LocateProject (person, root / "Ponte final.pln"); }));
+	fs::permissions (place / "Ponte" / "addon-project-id.txt", fs::perms::owner_all);
+	CHECK (LocateProject (person, root / "Ponte final.pln").directory == place / "Ponte final");
+#endif
 	// Uma cópia de segurança dentro da mesma pasta não passa a ser o projeto.
 	WriteProjectId (place / "Backup Casa", GuidA, PathToUtf8 (pln));
 	CHECK (LocateProject (person, pln).directory == place / "Casa");

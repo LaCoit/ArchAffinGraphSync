@@ -39,6 +39,7 @@ struct ProjectId {
 	ProjectIdStatus	status = ProjectIdStatus::Missing;
 	std::string		id;
 	std::string		plnName;
+	bool			busy = false;	// Invalid porque outro programa tem o ficheiro aberto
 };
 
 ProjectId	ReadProjectId (const std::filesystem::path& projectDirectory, const std::string& currentPlnName);

@@ -24,7 +24,7 @@ from . import bundle
 from . import plan as planning
 from .exchange import PASSING, answer_request, import_pdf, layout_card, pending_jobs, run_job, write_layouts
 from .jobs import accept_ambiguous
-from .sources import Sources, layout_guid, refresh, signature
+from .sources import DAMAGED, Sources, layout_guid, refresh, signature
 from .store import Project, discard, read_json, write_json
 
 BEAT_SECONDS = 2
@@ -104,14 +104,27 @@ class Service:
         self.hub, self.report = Path(hub or default_hub()), report
         self.hub.mkdir(parents=True, exist_ok=True)
         self.last_seen, self.problems, self.cache, self.refused, self.retry, self.names = {}, {}, {}, {}, {}, {}
+        self.told = {}  # o que já se disse e continua por resolver
         self.layouts = self._known()  # as folhas de cada projeto, tal como se leram da última vez
         self.roots = list(self.layouts)
         for root in self.present():
-            self._guard(root, "abrir", Sources(root).adopt)
+            self._guard(root, "abrir", self._adopt, root)
         with contextlib.suppress(OSError):  # aberto pelo Affinity: fica para a próxima vez
             bundle.deliver(bundle.CODE, self.hub)
         with contextlib.suppress(OSError):
             self.write_catalogue()
+
+    def _adopt(self, root):
+        Sources(root).adopt()
+        damaged = root / ".graphicsync" / DAMAGED
+        if damaged.exists():
+            self.report(f"{self.project_name(root)}: a lista de PDFs estava estragada e foi refeita. Se faltar algum, adicione-o outra vez.")
+            discard(damaged)
+
+    def _tell_once(self, key, text):
+        if self.told.get(key) != text:
+            self.report(text)
+        self.told[key] = text
 
     def _known(self):
         path = self.hub / CATALOGUE
@@ -159,7 +172,8 @@ class Service:
         if pdf.suffix.lower() != ".pdf":
             raise GraphicSyncError("not_pdf", f"{pdf.name} não é um PDF.")
         root = project_folder(self.hub, pdf)
-        self.report(f"A ler {pdf.name}...")
+        if pdf not in self.told:
+            self.report(f"A ler {pdf.name}...")
         response = import_pdf(root, pdf)
         self._remember(root)
         self._tell(pdf.stem, response)
@@ -240,9 +254,20 @@ class Service:
 
     def _jobs(self, root):
         for job in pending_jobs(root):
-            if (root, "publicação") not in self.problems:
+            if time.monotonic() < self.retry.get(job, 0):
+                return  # as seguintes esperam: são mais recentes e têm de ficar por cima
+            if job not in self.told:
                 self.report("A ler a publicação do Archicad...")
-            self._tell(self.project_name(root), run_job(job))
+            try:
+                response = run_job(job)
+            except GraphicSyncError as exc:
+                if exc.code not in PASSING:
+                    raise
+                self.retry[job] = time.monotonic() + RETRY_SECONDS
+                self._tell_once(job, f"{self.project_name(root)}: {exc.message} A publicação do Archicad fica à espera.")
+                return
+            self.told.pop(job, None)
+            self._tell(self.project_name(root), response)
             self.write_catalogue()
 
     def _answer(self, root):
@@ -262,16 +287,26 @@ class Service:
                 ready.append(row)
             self.last_seen[key] = now
         if ready:
-            self.report(f"{', '.join(r['name'] for r in ready)}: PDF novo, a ler...")
+            keys = {(root, r["name"]) for r in ready}
+            again = keys <= self.told.keys()
+            if not again:
+                self.report(f"{', '.join(r['name'] for r in ready)}: PDF novo, a ler...")
             responses, warnings = refresh(root, import_pdf, ready)
-            busy = {r["name"] for r in Sources(root).watched() if r["seen"] is None}
-            self.retry.update({(root, r["name"]): time.monotonic() + RETRY_SECONDS for r in ready if r["name"] in busy})
+            read = {(root, r["name"]): r["seen"] for r in Sources(root).watched()}
+            if again:
+                warnings = [w for w in warnings if not any(w in self.told[key] for key in keys)]
+            for key in keys:
+                if read.get(key) == self.last_seen[key]:
+                    self.told.pop(key, None)
+                else:  # por ler, e o ficheiro é o mesmo
+                    self.retry[key] = time.monotonic() + RETRY_SECONDS
+                    self.told[key] = [*self.told.get(key, []), *warnings]
             for response in responses:
                 if response["errors"]:
                     continue  # vem nos avisos
                 changed = bool(response["changed_layouts"])
                 self.report("  Lido. Execute o Graphic Sync no Affinity para atualizar." if changed else "  Sem alterações.")
-            if not responses and not warnings:
+            if not responses and not warnings and not again:
                 self.report("  Sem alterações.")
             for warning in warnings:
                 self.report(f"  {warning}")
@@ -295,7 +330,9 @@ class Service:
                         self.retry[pdf] = time.monotonic() + RETRY_SECONDS
                     else:
                         self.refused[pdf] = now
-                    self.report(f"{pdf.name}: {exc.message}")
+                    self._tell_once(pdf, f"{pdf.name}: {exc.message}")
+                else:
+                    self.told.pop(pdf, None)
             self.last_seen[pdf] = now
 
     def _tell_reply(self, reply):
@@ -324,10 +361,10 @@ class Service:
         sources = Sources(root)
         key = (signature(root / "graphicsync.manifest.json"), signature(sources.path))
         if self.cache.get(root, (None,))[0] != key:
-            project = Project(root).load()
-            project.check_files()
-            self.cache[root] = key, project.manifest
-        return self._sheets(root, self.cache[root][1], sources)
+            self.cache[root] = key, Project(root).load()
+        project = self.cache[root][1]
+        project.check_files()
+        return self._sheets(root, project.manifest, sources)
 
     def _repairs(self, root):
         """O manifesto estragado (disco, OneDrive) pode voltar à última cópia; o ocupado passa sozinho."""
@@ -350,8 +387,12 @@ class Service:
                 continue
             placed = [i for i in manifest["instances"]
                       if i["source_layout_guid"] == guid and i["instance_state"] not in ("detached", "orphaned")]
+            unsaved = {d["destination_document_id"] for d in manifest["destination_documents"] if d["document_path"] is None}
+            # Um documento por guardar pode ser o que está aberto: não conta para o estado, mas decide-se.
+            undecided = {i["destination_instance_id"] for i in placed
+                         if i["destination_document_id"] in unsaved and i["instance_state"] != "needs_relink"}
             placed = [i for i in placed if self._open(manifest, i, placed)]
-            conflicts = self._conflicts(root, manifest, guid, {i["destination_instance_id"] for i in placed})
+            conflicts = self._conflicts(root, manifest, guid, undecided | {i["destination_instance_id"] for i in placed})
             similar = layout.get("unresolved_objects", 0)
             if similar:
                 conflicts.append({"root": root, "layout": guid, "name": f"{similar} objetos muito parecidos entre si"})

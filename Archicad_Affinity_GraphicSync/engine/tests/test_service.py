@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from graphicsync.jobs import PROTOCOL
 from graphicsync import GraphicSyncError
 from graphicsync.service import Pulse, Service
 from graphicsync.exchange import import_pdf
@@ -98,7 +99,7 @@ class TroubleTests(ServiceCase):
     def test_unexpected_error_does_not_stop_the_others(self):
         self.place("Cozinha")
         other = self.second()
-        write_json(other / ".graphicsync" / "sources.json", {})
+        write_json(other / ".graphicsync" / "sources.json", {"sources": [1]})
         self.service.roots.reverse()
         for _ in range(3):
             self.assertIn("plan", self.ask(action="plan"))
@@ -131,6 +132,87 @@ class TroubleTests(ServiceCase):
         with mock.patch("graphicsync.exchange.process_job", side_effect=GraphicSyncError("file_unreadable", "ocupado")):
             self.service.step()
         self.assertFalse((staging / "job.failed.json").exists())
+
+    def test_waiting_publication_is_told_once_and_read_later(self):
+        self.place("Cozinha")
+        manifest = self.root / "graphicsync.manifest.json"
+        good = manifest.read_bytes()
+        root = self.root
+        staging = root / ".staging" / "j"
+        staging.mkdir(parents=True)
+        (staging / "layout.pdf").write_bytes(samples.plan("Sala"))
+        layout = json.loads(good)["layouts"][0]
+        write_json(staging / "job.json", {
+            "protocol_version": PROTOCOL, "command": "process_published_layouts", "job_id": "j",
+            "project_id": json.loads(good)["project_id"], "archicad_version": "30", "project_directory": str(root),
+            "staging_directory": str(staging), "published_layouts": [{
+                **{k: layout[k] for k in ("source_layout_guid", "source_layout_name", "source_layout_id", "page_width_mm", "page_height_mm")},
+                "output_file": "layout.pdf"}]})
+        manifest.write_text("{", encoding="utf-8")
+        with mock.patch("graphicsync.service.RETRY_SECONDS", 0):
+            for _ in range(4):
+                self.service.step()
+            self.assertEqual(sum("fica à espera" in m for m in self.messages), 1, self.messages)
+            self.assertFalse((staging / "job.failed.json").exists())
+            manifest.write_bytes(good)
+            self.service.step()
+        self.assertFalse(staging.exists())
+        self.assertEqual(self.state(), ["Há alterações: atualizar no Affinity"])
+
+    def test_broken_pdf_list_is_rebuilt(self):
+        self.place("Cozinha")
+        (self.root / ".graphicsync" / "sources.json").write_text("{", encoding="utf-8")
+        self.service = self.start()
+        self.assertEqual(self.state(), ["Em dia"])
+        self.assertEqual(sum("estragada" in m for m in self.messages), 1)
+
+    def test_busy_pdf_is_told_once(self):
+        self.place("Cozinha")
+        self.export("Sala")
+        with mock.patch("graphicsync.service.RETRY_SECONDS", 0):
+            with mock.patch("graphicsync.exchange.process_job", side_effect=GraphicSyncError("file_error", "disco cheio")):
+                for _ in range(6):
+                    self.service.step()
+            self.assertEqual(sum("disco cheio" in m for m in self.messages), 1, self.messages)
+            self.assertEqual(sum("a ler..." in m for m in self.messages), 1)
+            self.service.step()
+        self.assertEqual(self.state(), ["Há alterações: atualizar no Affinity"])
+
+    def test_missing_objects_go_back_to_a_complete_copy(self):
+        self.place("Cozinha")
+        self.export("Sala")
+        self.synchronise()
+        folder = self.root / ".graphicsync" / "layouts"
+        newest = json.loads((self.root / "graphicsync.manifest.json").read_text(encoding="utf-8"))["layouts"][0]["objects_file"]
+        (folder / newest).write_text("{", encoding="utf-8")
+        self.export("Quarto")
+        self.ask(action="plan")
+        self.assertEqual(self.state(), ["Erro ao ler o projeto"])
+        self.service.resolve(self.service.sheets()[0]["conflicts"][0], "source")
+        self.assertNotIn("Erro ao ler o projeto", self.state())
+        self.synchronise()
+        self.assertEqual(self.state(), ["Em dia"])
+
+    def test_conflict_in_an_unsaved_document_is_shown(self):
+        self.place("Cozinha")
+        self.document = FakeDocument()
+        self.document.path = None
+        guid = self.catalogue()[0]["layouts"][0]["guid"]
+        plain = self.document.state
+        self.document.state = lambda: {**plain(), "document": {**plain()["document"], "persistent_uuid": "novo"}}
+        self.synchronise(place=[guid])
+        (instance, row), = self.document.instances.items()
+        text = next(o for o in row["objects"] if o["source_object_id"] == self.text_id())
+        text["changed"]["text.content"] = "O meu"
+        self.export("Sala")
+        self.ask(action="plan")
+        self.assertTrue(self.service.sheets()[0]["conflicts"])
+
+    def text_id(self):
+        from graphicsync.store import Project
+        project = Project(self.root).load()
+        guid = project.manifest["layouts"][0]["source_layout_guid"]
+        return next(o["source_object_id"] for o in project.objects(guid) if o["object_type"] == "text")
 
     def test_forgotten_test_document_does_not_count(self):
         self.place("Cozinha")

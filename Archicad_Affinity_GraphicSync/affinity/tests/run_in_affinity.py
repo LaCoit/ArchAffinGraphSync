@@ -407,6 +407,26 @@ def views(session):
     data = publish(border, *left, *right, stamp, title[0], samples.label("Minha vista 1:50", x=200, y=58, size=9))
     s.sync()
     same(data, "título alterado")
+    # Um desenho novo no Layout, numa folha já colocada.
+    sheet_parts = [border, *left, *right, stamp, title[0], samples.label("Minha vista 1:50", x=200, y=58, size=9)]
+    frames.append({"guid": "vista-c", "name": "Pormenor", "bounds_mm": [144, 130, 262, 180]})
+    detail = [f"{colour} rg {450 + 30 * i} {390 + 12 * i} 60 40 re f" for i, colour in enumerate(("1 0 0", "0 1 0", "0 0 1"))]
+    data = publish(*sheet_parts, *detail)
+    s.sync()
+    same(data, "vista nova: aspeto igual ao PDF")
+    check("vista nova: inteira no seu grupo", tree()[-1] == ["Pormenor", 3] and s.plan()["instances"] == [], str(tree()))
+    # As vistas que o utilizador juntou num grupo dele não saem de lá quando a ordem muda.
+    s.js(NODE + """const g = addNodes(doc, [ContainerNodeDefinition.create('GRUPO')], all[0].node)[0], views = G.viewGroups(all[0].node);
+        for (const id of ['vista-b', 'vista-c'])
+            doc.executeCommand(DocumentCommand.createMoveNodes(Selection.create(doc, views.get(id).node), g, NodeMoveType.Inside, NodeChildType.Main));""")
+    publish(border, *detail, *left, *right, *sheet_parts[-3:])
+    s.sync()
+    held = s.js(NODE + "return all[0].node.children.toArray().filter(n => n.userDescription === 'GRUPO').map(n => n.children.toArray().length);")
+    check("vistas agrupadas pelo utilizador ficam juntas", held == [2] and s.plan()["instances"] == [], str(held))
+    publish(*sheet_parts)
+    del frames[2:]
+    s.js(NEW_DOCUMENT.replace("graphicsync-teste", "graphicsync-teste-real"))
+    s.sync(place=[s.layout])
     check("título continua no grupo", tree() == [1, ["Minha vista", 6], ["Corte B", 5], 1] and s.plan()["instances"] == [], str(tree()))
 
 

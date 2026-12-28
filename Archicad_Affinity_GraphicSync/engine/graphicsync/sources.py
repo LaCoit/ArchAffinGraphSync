@@ -8,9 +8,10 @@ import uuid
 from pathlib import Path
 
 from . import GraphicSyncError
-from .store import Project, read_json, write_json
+from .store import Project, read_json, replace, write_json
 
 SETTLE_SECONDS = 0.6
+DAMAGED = "sources.estragado.json"
 SETTLE_LIMIT = 60
 
 
@@ -44,7 +45,15 @@ class Sources:
     def __init__(self, root):
         self.root = Path(root)
         self.path = self.root / ".graphicsync" / "sources.json"
-        self.rows = read_json(self.path, "a lista de PDFs")["sources"] if self.path.exists() else []
+        self.rows = []
+        if self.path.exists():
+            try:
+                self.rows = read_json(self.path, "a lista de PDFs")["sources"]
+            except (GraphicSyncError, KeyError) as exc:
+                if getattr(exc, "code", None) == "file_unreadable":
+                    raise
+                # Só diz de onde vieram os PDFs: refaz-se. O estragado fica ao lado, e a janela avisa.
+                replace(self.path, self.path.with_name(DAMAGED))
 
     def save(self):
         write_json(self.path, {"sources": self.rows})

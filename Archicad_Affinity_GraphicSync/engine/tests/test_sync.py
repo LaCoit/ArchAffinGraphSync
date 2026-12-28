@@ -235,6 +235,7 @@ class JobTests(SyncCase):
             del row["objects_file"], row["unresolved_objects"]
         write_json(project.manifest_path, old)
         shutil.rmtree(project.internal / "layouts")
+        self.assertEqual(self.project.manifest["layouts"][0]["unresolved_objects"], 0)
         self.assertEqual(self.make()["instances"], [])
         self.assertEqual(json.loads(project.manifest_path.read_text(encoding="utf-8"))["objects"], [])
         self.publish(samples.plan("Sala"))
@@ -592,6 +593,32 @@ class PlanTests(SyncCase):
         with self.assertRaises(GraphicSyncError) as caught:
             planning.make_plan(self.project, state)
         self.assertEqual((caught.exception.code, caught.exception.details), ("instance_elsewhere", {"instances": [instance]}))
+
+    def test_every_sheet_of_another_document_is_asked_at_once(self):
+        first = self.place()
+        plan = self.sync(place=[LAYOUT])
+        state = self.document.state()
+        state["document"].update(persistent_uuid="outro", path="C:\\Obra\\outro.af")
+        with self.assertRaises(GraphicSyncError) as caught:
+            planning.make_plan(self.project, state)
+        self.assertEqual(set(caught.exception.details["instances"]), {first, plan["instances"][-1]["destination_instance_id"]})
+
+    def test_confirmation_after_going_back_to_an_older_copy(self):
+        self.publish(samples.plan())
+        before = self.project.manifest_path.read_bytes()
+        self.document.apply(self.make(place=[LAYOUT]))
+        self.project.manifest_path.write_bytes(before)  # ainda sem o documento
+        self.assertEqual(len(planning.confirm_plan(self.project, self.document.state())), 1)
+        self.assertEqual(self.make()["instances"], [])
+
+    def test_clock_going_back_keeps_what_the_copies_need(self):
+        self.publish(samples.plan("Um"))
+        for path in (self.root / ".graphicsync" / "backups").glob("manifest-*"):
+            os.utime(path, (4e9, 4e9))
+        self.publish(samples.plan("Dois"))
+        self.publish(samples.plan("Três"))
+        self.project.restore_backup()
+        self.assertTrue(self.project.objects(LAYOUT))
 
     def test_job_of_another_folder_is_refused(self):
         other = self.root.parent / "Outro"

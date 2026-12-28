@@ -134,14 +134,23 @@ ProjectPlace LocateProject (const fs::path& userDirectory, const fs::path& plnFi
 	const ProjectIdStatus named = ReadProjectId (place.directory, place.identity).status;
 	if (named == ProjectIdStatus::SamePln)
 		return place;
+	fs::path busy;
 	if (fs::is_directory (hub)) {
 		for (const fs::directory_entry& entry : fs::directory_iterator (hub)) {
-			if (entry.is_directory () && ReadProjectId (entry.path (), place.identity).status == ProjectIdStatus::SamePln) {
+			if (!entry.is_directory ())
+				continue;
+			const ProjectId owner = ReadProjectId (entry.path (), place.identity);
+			if (owner.status == ProjectIdStatus::SamePln) {
 				place.directory = entry.path ();
 				return place;
 			}
+			if (owner.busy)
+				busy = entry.path ();
 		}
 	}
+	// Pode ser a deste projeto: criar outra fazia o Affinity deixar de receber atualizações.
+	if (!busy.empty ())
+		throw std::runtime_error ("Outro programa está a usar este ficheiro. Tente outra vez daqui a pouco:\n" + PathToUtf8 (ProjectIdFile (busy)));
 
 	const auto taken = [] (const fs::path& directory) {
 		return fs::exists (ProjectIdFile (directory)) || fs::exists (directory / "graphicsync.manifest.json");
@@ -181,6 +190,12 @@ ProjectId ReadProjectId (const fs::path& projectDirectory, const std::string& cu
 		return result;
 
 	std::ifstream stream (file, std::ios::binary);
+	for (int attempt = 0; attempt < 20 && !stream.is_open (); ++attempt) {
+		std::this_thread::sleep_for (std::chrono::milliseconds (50));
+		stream.clear ();
+		stream.open (file, std::ios::binary);
+	}
+	result.busy = !stream.is_open ();
 	std::string header, id;
 	std::getline (stream, header);
 	std::getline (stream, id);

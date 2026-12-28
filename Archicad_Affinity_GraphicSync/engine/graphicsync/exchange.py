@@ -19,7 +19,8 @@ from .store import Project, backup_path, discard, read_json, safe_name, stamped,
 
 KEEP_DOCUMENT_BACKUPS = 10
 FAILED = "job.failed.json"
-PASSING = ("project_busy", "file_unreadable", "file_error")  # um ficheiro ocupado: tenta-se outra vez
+# Um ficheiro ocupado, ou um projeto por reparar: a culpa não é do que chegou, tenta-se outra vez.
+PASSING = ("project_busy", "file_unreadable", "file_error", "project_broken")
 
 
 def write_layouts(project):
@@ -38,14 +39,33 @@ def pending_jobs(root):
     return sorted(jobs, key=lambda p: p.stat().st_mtime)
 
 
+def broken_project(root):
+    """Porque é que o projeto não se consegue ler, ou None."""
+    if (root / "graphicsync.manifest.json").exists():
+        try:
+            Project(root).load().check_files()
+        except GraphicSyncError as exc:
+            return GraphicSyncError("project_broken", exc.message)
+    return None
+
+
 def run_job(path):
     """Processa um job e arruma o staging. Um job falhado fica lá, marcado, para se poder ver porquê."""
     path = Path(path)
     staging = path.parent
+    root = staging.parent.parent
     try:
         response = process_job(path)
+        errors = response["errors"]
+        if response["status"] == "failed":
+            if all(e["code"] in PASSING for e in errors):
+                raise GraphicSyncError(errors[0]["code"], errors[0]["message"])
+            if broken := broken_project(root):
+                raise broken
     except GraphicSyncError as exc:
         if exc.code not in PASSING:
+            if broken := broken_project(root):
+                raise broken from exc
             write_json(staging / FAILED, {"code": exc.code, "message": exc.message})
         raise
     if response["status"] != "success":
@@ -53,7 +73,6 @@ def run_job(path):
     # Só se apaga o que tem a forma de um staging do próprio projeto.
     elif staging.parent.name == ".staging" and not staging.is_symlink():
         shutil.rmtree(staging, ignore_errors=True)
-    root = staging.parent.parent
     if (root / "graphicsync.manifest.json").exists():
         write_layouts(Project(root).load())
     return response
@@ -74,10 +93,12 @@ def import_pdf(root, pdf, name=None, layout_id=""):
     try:
         response = import_data(root, data, name, layout_id)
     except GraphicSyncError as exc:
+        if exc.code not in PASSING:
+            exc = broken_project(root) or exc
         if Project(root).manifest_path.exists():
             busy = exc.code in PASSING  # por ler: tenta-se outra vez
             Sources(root).record(name, pdf, None if busy else seen, error=None if busy else exc.message)
-        raise
+        raise exc
     error = "; ".join(e["message"] for e in response["errors"]) or None
     if Project(root).manifest_path.exists():
         busy = any(e["code"] in PASSING for e in response["errors"])

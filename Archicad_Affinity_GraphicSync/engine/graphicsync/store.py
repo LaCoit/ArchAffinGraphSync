@@ -138,6 +138,9 @@ class Project:
         self.rows = {}
         for item in self.manifest["objects"]:
             self.rows.setdefault(item["source_layout_guid"], []).append(item)
+        for layout in self.manifest["layouts"]:
+            if layout["source_layout_guid"] in self.rows:
+                layout["unresolved_objects"] = sum(o["status"] == "unresolved" for o in self.rows[layout["source_layout_guid"]])
         self.manifest.update(objects=[], schema_version=SCHEMA_VERSION)
 
     def check(self, objects=()):
@@ -162,7 +165,7 @@ class Project:
         self._save_manifest()
 
     def _save_manifest(self):
-        data = as_json(self.manifest)
+        data, previous = as_json(self.manifest), None
         if self.manifest_path.exists():
             previous = self.manifest_path.read_bytes()
             if previous == data:
@@ -171,8 +174,9 @@ class Project:
             keep = max(3, min(KEEP_BACKUPS, MAX_BACKUP_BYTES // len(previous)))
             for old in self.backups()[:-keep]:
                 discard(old)
-            self._retire(previous)
         write_atomic(self.manifest_path, data)
+        if previous:
+            self._retire(previous)
 
     def _retire(self, previous):
         """Os objetos de versões anteriores ficam enquanto houver uma cópia de segurança que precise deles."""
@@ -180,16 +184,19 @@ class Project:
         for name in {row.get("objects_file") for row in json.loads(previous)["layouts"]} - used - {None}:
             with contextlib.suppress(OSError):
                 os.utime(folder / name)  # é a partir de agora que deixa de fazer falta
-        oldest = self.backups()[0].stat().st_mtime
+        oldest = min(b.stat().st_mtime for b in self.backups())  # o relógio pode ter andado para trás
         for path in folder.glob("*.json"):
             with contextlib.suppress(OSError):
                 if path.name not in used and path.stat().st_mtime < oldest - 1:
                     path.unlink()
 
-    def check_files(self):
+    def check_files(self, contents=False):
+        """contents: lê também cada ficheiro; o nome dele traz o hash do que lá deve estar."""
         for layout in self.manifest["layouts"]:
-            if layout.get("objects_file") and not self._objects_path(layout).is_file():
-                raise GraphicSyncError("objects_missing", f"Falta um ficheiro do projeto: {self._objects_path(layout)}")
+            if layout.get("objects_file"):
+                path = self._objects_path(layout)
+                if not path.is_file() or contents and hashlib.sha256(path.read_bytes()).hexdigest()[:16] not in path.name:
+                    raise GraphicSyncError("objects_missing", f"Falta um ficheiro do projeto, ou está estragado: {path}")
 
     def _objects_path(self, layout):
         return self.internal / "layouts" / layout["objects_file"]
@@ -201,12 +208,20 @@ class Project:
         backups = self.backups()
         if not backups:
             raise GraphicSyncError("no_backup", "Não há nenhum backup do manifesto.")
-        self.manifest = read_json(backups[-1], "o backup")
-        self.check(self.manifest.get("objects"))
-        self._unpack()
-        self.check_files()
-        write_atomic(self.manifest_path, backups[-1].read_bytes())
-        backups[-1].unlink()
+        problem = None
+        for backup in reversed(backups):  # a mais recente a que não falte nada
+            try:
+                self.manifest = read_json(backup, "o backup")
+                self.check(self.manifest.get("objects"))
+                self._unpack()
+                self.check_files(contents=True)
+            except (GraphicSyncError, OSError) as exc:
+                problem = problem or exc
+                continue
+            write_atomic(self.manifest_path, backup.read_bytes())
+            backup.unlink()
+            return
+        raise GraphicSyncError("no_backup", f"Nenhuma cópia de segurança deste projeto está completa. {problem}")
 
     @contextlib.contextmanager
     def lock(self):
@@ -256,7 +271,14 @@ class Project:
             layout = self.find("layouts", source_layout_guid=guid)
             if not layout or not layout.get("objects_file"):
                 return []
-            self.rows[guid] = read_json(self._objects_path(layout), "os objetos do Layout")["objects"]
+            path = self._objects_path(layout)
+            try:
+                self.rows[guid] = read_json(path, "os objetos do Layout")["objects"]
+            except GraphicSyncError as exc:
+                if exc.code != "json_invalid":
+                    raise
+                replace(path, path.with_suffix(".estragado"))  # passa a faltar, e a janela oferece a reparação
+                raise GraphicSyncError("objects_missing", f"Um ficheiro do projeto está estragado: {path}") from exc
         return sorted(self.rows[guid], key=lambda o: o["source_properties"]["z"])
 
     def overrides(self, instance_id):
