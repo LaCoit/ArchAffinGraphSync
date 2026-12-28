@@ -79,6 +79,9 @@ def overlapping(old, new):
                 yield old_id, index
 
 
+CROWD = 40_000  # pares de formas iguais a comparar um a um
+
+
 def match_objects(old, new):
     """old: {id: objeto}; new: lista de objetos pela ordem de pintura."""
     result = Match()
@@ -114,6 +117,7 @@ def match_objects(old, new):
     # Indícios locais: mesmo sítio ou sobreposição. Indícios de forma: igual noutro sítio.
     near_old, near_new = defaultdict(set), defaultdict(set)
     shape_old, shape_new = defaultdict(set), defaultdict(set)
+    crowds = []
     local = [(o, n) for olds, news in groups(place_key) for o in olds for n in news]
     # Um texto que começa no mesmo ponto é o mesmo; os que só se sobrepõem a ele são outras palavras.
     begun = ({o for o, _ in local if old[o]["type"] == "text"}, {n for _, n in local if new[n]["type"] == "text"})
@@ -134,10 +138,15 @@ def match_objects(old, new):
             for pair in pairs:
                 accept(*pair)
             continue
+        if len(old_ids) * len(indexes) > CROWD:  # milhares de símbolos iguais: os pares todos não cabiam na memória
+            crowds.append((old_ids, indexes))
+            continue
         for old_id in old_ids:
             for index in indexes:
                 shape_old[old_id].add(index)
                 shape_new[index].add(old_id)
+
+    crowded_old, crowded_new = {o for c in crowds for o in c[0]}, {n for c in crowds for n in c[1]}
 
     # 3. Alterado no mesmo sítio: única hipótese local dos dois lados. Uma linha igual
     #    noutro lado da folha é coincidência comum; um texto igual não, e trava a decisão.
@@ -146,7 +155,7 @@ def match_objects(old, new):
             continue
         (old_id,) = near_new[index]
         text = new[index]["type"] == "text"
-        opposed = text and (shape_new[index] - {old_id} or shape_old[old_id] - {index})
+        opposed = text and (index in crowded_new or old_id in crowded_old or shape_new[index] - {old_id} or shape_old[old_id] - {index})
         if near_old[old_id] == {index} and not opposed:
             accept(old_id, index)
 
@@ -155,13 +164,20 @@ def match_objects(old, new):
         return {k for k in near[key] | shape[key] if k in free}
 
     for index in list(free_new):
+        if index in crowded_new:
+            continue
         found = options(near_new, shape_new, index, free_old)
         if len(found) == 1:
             (old_id,) = found
-            if options(near_old, shape_old, old_id, free_new) == {index}:
+            if old_id not in crowded_old and options(near_old, shape_old, old_id, free_new) == {index}:
                 accept(old_id, index)
     candidates_new = {i: options(near_new, shape_new, i, free_old) for i in free_new}
     candidates_old = {i: options(near_old, shape_old, i, free_new) for i in free_old}
+    for old_ids, indexes in crowds:
+        left_old, left_new = [i for i in old_ids if i in free_old], [i for i in indexes if i in free_new]
+        if left_old and left_new:
+            candidates_new.update({i: candidates_new[i] or {left_old[0]} for i in left_new})
+            candidates_old.update({i: candidates_old[i] or {left_new[0]} for i in left_old})
     result.ambiguous_new = [i for i in free_new if candidates_new[i]]
     result.new = [i for i in free_new if not candidates_new[i]]
     result.removed = [i for i in free_old if not candidates_old[i]]

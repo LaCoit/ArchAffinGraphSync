@@ -103,6 +103,9 @@ def check_references(m, errors):
     instances = index("instances", "destination_instance_id")
     index("overrides", "destination_instance_id", "source_object_id", "property")
 
+    # Com `objects_file`, os objetos do Layout estão noutro ficheiro, validado quando foi gravado.
+    listed = {o["source_layout_guid"] for o in m["objects"]}
+    elsewhere = {row["source_layout_guid"] for row in m["layouts"] if row.get("objects_file")} - listed
     views = {(row["source_layout_guid"], v["view_id"]) for row in m["layouts"] for v in row.get("views", [])}
     for i, o in enumerate(m["objects"]):
         layout, parent = o["source_layout_guid"], o.get("source_parent_id")
@@ -139,7 +142,7 @@ def check_references(m, errors):
             errors.append(f"{where}: instância inexistente {ov['destination_instance_id']!r}")
         elif inst["source_layout_guid"] != ov["source_layout_guid"]:
             errors.append(f"{where}: Layout diferente do da instância")
-        if ov["override_status"] != "orphaned" and (ov["source_layout_guid"], ov["source_object_id"]) not in objects:
+        if ov["override_status"] != "orphaned" and ov["source_layout_guid"] not in elsewhere and (ov["source_layout_guid"], ov["source_object_id"]) not in objects:
             errors.append(f"{where}: objeto inexistente {ov['source_object_id']!r}")
 
 

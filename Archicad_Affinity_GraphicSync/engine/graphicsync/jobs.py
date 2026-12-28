@@ -1,12 +1,13 @@
 """Processa jobs do Add-On (specs/job-contract.md)."""
 import hashlib
+import os
 import traceback
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from . import GraphicSyncError, views
 from .matching import match_objects
 from .pdf_scene import object_hash, read_scene, scene_hash
-from .store import Project, read_json, safe_name, write_atomic, write_json
+from .store import REFERENCES, Project, read_json, safe_name, write_atomic, write_json
 
 PROTOCOL = "0.4"
 MAX_PDF_BYTES = 512 * 1024 * 1024
@@ -65,6 +66,9 @@ def process_job(job_path):
         raise GraphicSyncError("path_missing", "A pasta do projeto ou de staging não existe.")
     if staging.is_symlink() or not staging.resolve().is_relative_to(root.resolve()):
         raise GraphicSyncError("path_unsafe", "O staging tem de estar dentro da pasta do projeto.")
+
+    if not (os.path.samefile(staging, Path(job_path).parent) and os.path.samefile(root, staging.parent.parent)):
+        raise GraphicSyncError("path_unsafe", "O job aponta para outra pasta.")
 
     project = Project(root)
     with project.lock():
@@ -137,7 +141,9 @@ def accept_layout(project, info, data):
         for item in previous_objects:
             if item["status"] in ("new", "changed"):
                 item["status"] = "unchanged"
-        views.update_layout(project, layout, info.get("drawings"))
+        drawings = info.get("drawings")
+        if drawings is not None and views.clean(drawings) != layout.get("views", []):
+            views.update_layout(project, layout, drawings)
         if unresolved:
             warnings.append(f"{unresolved} objetos continuam por resolver")
         project.save()
@@ -148,6 +154,10 @@ def accept_layout(project, info, data):
 
     revision = f"rev-{source_hash[:12]}"
     rows, ambiguous = match_rows(guid, previous_objects, scene["objects"], revision)
+    if ambiguous and not in_use(project, guid):  # nada no Affinity a proteger: ficam os do PDF atual
+        for item in previous_objects:
+            item["status"] = "removed"
+        rows, ambiguous = match_rows(guid, previous_objects, scene["objects"], revision)
     if ambiguous:
         warnings.append(f"{ambiguous} objetos com correspondência ambígua não serão atualizados")
     unconverted = sum(bool(needs_fallback(o)) for o in scene["objects"])
@@ -165,8 +175,7 @@ def accept_layout(project, info, data):
         status="changed" if previous_objects else "new", output_path=output.as_posix(),
         page_width_mm=page["width_mm"], page_height_mm=page["height_mm"],
         orientation="landscape" if page["width_mm"] > page["height_mm"] else "portrait", warnings=warnings)
-    project.manifest["objects"] = [
-        o for o in project.manifest["objects"] if o["source_layout_guid"] != guid] + rows
+    project.rows[guid] = rows
     views.update_layout(project, layout, info.get("drawings"))
 
     # O manifesto é o último a mudar: se algo falhar antes, repetir o job corrige.
@@ -175,6 +184,12 @@ def accept_layout(project, info, data):
     project.save_revisions(guid, {o["source_hash"]: o["source_properties"] for o in rows})
     project.save()
     return True, warnings
+
+
+def in_use(project, guid):
+    """Verdadeiro se o Layout estiver, ou puder estar, nalgum documento: a última confirmação pode ter-se perdido."""
+    return any(i["source_layout_guid"] == guid for i in project.manifest["instances"]) or any(
+        guid in read_json(path, "as versões do plano") for path in (project.internal / "plans").glob(f"*{REFERENCES}"))
 
 
 def needs_fallback(item):
@@ -189,7 +204,10 @@ def match_rows(guid, previous, items, revision):
     alive = {o["source_object_id"]: o for o in previous if o["status"] != "removed"}
     match = match_objects({k: o["source_properties"] for k, o in alive.items()}, items)
     used = {o["source_object_id"] for o in previous}
-    rows, new = [], set(match.new)
+    rows, new, gone = [], set(match.new), {}
+    for item in previous:
+        if item["status"] == "removed":
+            gone.setdefault(item["source_hash"], []).append(item["source_object_id"])
 
     def row(object_id, item, status):
         rows.append({
@@ -203,6 +221,8 @@ def match_rows(guid, previous, items, revision):
             object_id = match.pairs[index]
             same = object_hash(item) == alive[object_id]["source_hash"]
             row(object_id, item, "unchanged" if same else "changed")
+        elif index in new and gone.get(object_hash(item)):  # voltou tal como era (uma camada desligada e ligada): é o mesmo
+            row(gone[object_hash(item)].pop(0), item, "new")
         elif index in new:
             seed = f"{guid}|{object_hash(item)}"
             attempt = 0
@@ -212,7 +232,8 @@ def match_rows(guid, previous, items, revision):
             row(object_id, item, "new")
     # Por resolver: fica o conteúdo antigo, congelado, até o utilizador decidir.
     rows += [{**alive[i], "status": "unresolved"} for i in match.ambiguous_old]
-    removed = [o for o in previous if o["status"] == "removed"] + [alive[i] for i in match.removed]
+    back = {o["source_object_id"] for o in rows}
+    removed = [o for o in previous if o["status"] == "removed" and o["source_object_id"] not in back] + [alive[i] for i in match.removed]
     rows += [{**o, "status": "removed"} for o in removed]
     return rows, len(match.ambiguous_new)
 
@@ -232,8 +253,7 @@ def accept_ambiguous(project, guid):
     rows, ambiguous = match_rows(guid, project.objects(guid), scene["objects"], layout["source_revision"])
     if ambiguous:
         raise GraphicSyncError("still_ambiguous", "A resolução não foi possível.")
-    project.manifest["objects"] = [
-        o for o in project.manifest["objects"] if o["source_layout_guid"] != guid] + rows
+    project.rows[guid] = rows
     views.update_layout(project, layout, None)
     project.save_images(guid, scene["images"])
     project.save_revisions(guid, {o["source_hash"]: o["source_properties"] for o in rows})

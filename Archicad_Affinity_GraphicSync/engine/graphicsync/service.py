@@ -12,15 +12,17 @@ pasta precisa de autorização, estejam os PDFs onde estiverem.
 import contextlib
 import hashlib
 import json
+import os
 import re
 import threading
 import time
+import traceback
 from pathlib import Path
 
 from . import GraphicSyncError
 from . import bundle
 from . import plan as planning
-from .exchange import answer_request, import_pdf, layout_card, pending_jobs, run_job, write_layouts
+from .exchange import PASSING, answer_request, import_pdf, layout_card, pending_jobs, run_job, write_layouts
 from .jobs import accept_ambiguous
 from .sources import Sources, layout_guid, refresh, signature
 from .store import Project, discard, read_json, write_json
@@ -28,6 +30,8 @@ from .store import Project, discard, read_json, write_json
 BEAT_SECONDS = 2
 CATALOGUE = "folhas.json"
 PDF, DOCUMENTS = "PDF", "Ficheiros Affinity"
+RETRY_SECONDS = 20  # um PDF ocupado: não vale a pena insistir a cada volta
+RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)$", re.IGNORECASE)  # nomes que o Windows não deixa usar
 
 
 def default_hub():
@@ -70,8 +74,8 @@ def project_folder(hub, pdf):
     beside = pdf.parent / "GraphicSync"
     if (beside / "graphicsync.manifest.json").exists():
         return beside
-    if pdf.parent.name == PDF and pdf.parent.parent.parent == hub:
-        return pdf.parent.parent
+    if pdf.parent.name == PDF and pdf.parent.parent.parent in (hub, hub.resolve()):
+        return hub / pdf.parent.parent.name  # escrito como o Affinity o autorizou, mesmo que a pasta seja um atalho
     # Até à 0.10.0 o nome levava um código; os projetos que já existem continuam onde estão.
     before = hub / f"{readable(pdf.parent.name)}-{hashlib.sha256(str(pdf.parent).casefold().encode()).hexdigest()[:6]}"
     if before.exists():
@@ -84,7 +88,8 @@ def project_folder(hub, pdf):
 
 
 def readable(name):
-    return re.sub(r"[^\w -]", "", name).strip()[:40].strip() or "Projeto"
+    name = re.sub(r"[^\w -]", "", name).strip()[:40].strip() or "Projeto"
+    return f"Projeto {name}" if RESERVED.match(name) else name
 
 
 def free_folder(hub, name):
@@ -98,15 +103,46 @@ class Service:
     def __init__(self, hub=None, report=print):
         self.hub, self.report = Path(hub or default_hub()), report
         self.hub.mkdir(parents=True, exist_ok=True)
-        path = self.hub / CATALOGUE
-        known = read_json(path, "a lista de folhas")["projects"] if path.exists() else []
-        self.roots = [Path(p["folder"]) for p in known]
-        self.last_seen, self.problems, self.cache, self.refused = {}, {}, {}, {}
+        self.last_seen, self.problems, self.cache, self.refused, self.retry, self.names = {}, {}, {}, {}, {}, {}
+        self.layouts = self._known()  # as folhas de cada projeto, tal como se leram da última vez
+        self.roots = list(self.layouts)
         for root in self.present():
-            Sources(root).adopt()
+            self._guard(root, "abrir", Sources(root).adopt)
         with contextlib.suppress(OSError):  # aberto pelo Affinity: fica para a próxima vez
             bundle.deliver(bundle.CODE, self.hub)
-        self.write_catalogue()
+        with contextlib.suppress(OSError):
+            self.write_catalogue()
+
+    def _known(self):
+        path = self.hub / CATALOGUE
+        for attempt in range(10):
+            try:
+                rows = read_json(path, "a lista de folhas")["projects"] if path.exists() else []
+                return {Path(p["folder"]): p.get("layouts", []) for p in rows}
+            except GraphicSyncError as exc:
+                if exc.code != "file_unreadable":
+                    break
+                time.sleep(0.2)
+            except (KeyError, TypeError, AttributeError):
+                break
+        self.report("A lista de projetos estava estragada e foi refeita. Se faltar algum, envie-o outra vez do Archicad.")
+        return {p.parent: [] for p in sorted(self.hub.glob("*/graphicsync.manifest.json"))}
+
+    def _guard(self, root, part, function, *args):
+        """Um problema num projeto diz-se uma vez e não para os outros."""
+        try:
+            result = function(*args)
+        except Exception as exc:
+            expected = isinstance(exc, (GraphicSyncError, OSError))
+            text = str(exc) if expected else f"Erro inesperado ({type(exc).__name__}): {exc}"
+            if self.problems.get((root, part)) != text:
+                self.report(f"{self.project_name(root)}: {text}")
+                if not expected:
+                    traceback.print_exc()
+            self.problems[root, part] = text
+            return None
+        self.problems.pop((root, part), None)
+        return result
 
     def present(self):
         """Projetos cuja pasta existe agora: um disco externo pode estar desligado."""
@@ -178,45 +214,49 @@ class Service:
     def write_catalogue(self):
         projects = []
         for root in self.roots:
-            layouts = []
             if (root / "graphicsync.manifest.json").exists():
-                project, sources = Project(root).load(), Sources(root)
-                write_layouts(project)
-                hidden = {r["name"] for r in sources.rows if not r["path"]}
-                layouts = [layout_card(row) for row in project.manifest["layouts"]
-                           if row["status"] not in ("removed", "orphaned") and row["source_layout_name"] not in hidden]
-            projects.append({"folder": str(root), "layouts": layouts})
+                self._guard(root, "ler", self._read_layouts, root)
+            projects.append({"folder": str(root), "layouts": self.layouts.get(root, [])})
         write_json(self.hub / CATALOGUE, {"projects": projects})
         self.cache.clear()
+
+    def _read_layouts(self, root):
+        project, sources = Project(root).load(), Sources(root)
+        hidden = {layout_guid(project.manifest["project_id"], r["name"]) for r in sources.rows if not r["path"]}
+        self.layouts[root] = [layout_card(row) for row in project.manifest["layouts"]
+                              if row["status"] not in ("removed", "orphaned") and row["source_layout_guid"] not in hidden]
+        write_layouts(project)
 
     # --- trabalho ----------------------------------------------------------------
 
     def step(self):
         """Uma volta: publicações do Add-On, pedidos do Affinity e PDFs exportados de novo."""
-        for root in self.roots:
-            try:
-                self._step(root)
-                self.problems.pop(root, None)
-            except (GraphicSyncError, OSError) as exc:
-                if self.problems.get(root) != str(exc):
-                    self.report(f"{root.name}: {exc}")
-                self.problems[root] = str(exc)
+        for root in list(self.roots):
+            self._guard(root, "publicação", self._jobs, root)
+            self._guard(root, "pasta PDF", self._collect, root)
+            if root in self.present():
+                self._guard(root, "pedido", self._answer, root)
+                self._guard(root, "PDF", self._watch, root)
 
-    def _step(self, root):
+    def _jobs(self, root):
         for job in pending_jobs(root):
-            self.report("A ler a publicação do Archicad...")
+            if (root, "publicação") not in self.problems:
+                self.report("A ler a publicação do Archicad...")
             self._tell(self.project_name(root), run_job(job))
             self.write_catalogue()
-        self._collect(root)
-        if root not in self.present():
-            return
+
+    def _answer(self, root):
         reply = answer_request(root)
         if reply:
             self.cache.pop(root, None)
             self._tell_reply(reply)
+
+    def _watch(self, root):
         ready = []
         for row in Sources(root).watched():
             now, key = signature(row["path"]), (root, row["name"])
+            if time.monotonic() < self.retry.get(key, 0):
+                continue
             # Duas voltas com o mesmo tamanho e data: a exportação já acabou.
             if now and now != row["seen"] and now == self.last_seen.get(key):
                 ready.append(row)
@@ -224,7 +264,11 @@ class Service:
         if ready:
             self.report(f"{', '.join(r['name'] for r in ready)}: PDF novo, a ler...")
             responses, warnings = refresh(root, import_pdf, ready)
+            busy = {r["name"] for r in Sources(root).watched() if r["seen"] is None}
+            self.retry.update({(root, r["name"]): time.monotonic() + RETRY_SECONDS for r in ready if r["name"] in busy})
             for response in responses:
+                if response["errors"]:
+                    continue  # vem nos avisos
                 changed = bool(response["changed_layouts"])
                 self.report("  Lido. Execute o Graphic Sync no Affinity para atualizar." if changed else "  Sem alterações.")
             if not responses and not warnings:
@@ -237,16 +281,20 @@ class Service:
         """PDFs novos na pasta PDF do projeto. Os retirados da lista não voltam sozinhos."""
         if root.parent != self.hub or not (root / PDF).is_dir():
             return
-        known = {r["name"] for r in Sources(root).rows}
+        plain = str.casefold if os.name == "nt" else str  # no Windows, PLANTA.pdf e Planta.pdf são o mesmo ficheiro
+        known = {plain(r["name"]) for r in Sources(root).rows}
         for pdf in sorted((root / PDF).glob("*.pdf")):
             now = signature(pdf)
-            if pdf.stem in known or not now or self.refused.get(pdf) == now:
+            if plain(pdf.stem) in known or not now or self.refused.get(pdf) == now or time.monotonic() < self.retry.get(pdf, 0):
                 continue
             if self.last_seen.get(pdf) == now:  # duas voltas iguais: a exportação já acabou
                 try:
                     self.add_pdf(pdf)
                 except GraphicSyncError as exc:
-                    self.refused[pdf] = now
+                    if exc.code in PASSING:
+                        self.retry[pdf] = time.monotonic() + RETRY_SECONDS
+                    else:
+                        self.refused[pdf] = now
                     self.report(f"{pdf.name}: {exc.message}")
             self.last_seen[pdf] = now
 
@@ -265,25 +313,46 @@ class Service:
         """Uma linha por folha: nome, PDF e estado em palavras."""
         rows = []
         for root in self.present():
-            path = root / "graphicsync.manifest.json"
-            sources = Sources(root)
-            key = (signature(path), signature(sources.path))
-            if self.cache.get(root, (None,))[0] != key:
-                self.cache[root] = key, Project(root).load().manifest
-            rows += self._sheets(root, self.cache[root][1], sources)
+            found = self._guard(root, "ler", self._project_sheets, root)
+            if found is None:
+                rows.append({"root": root, "name": self.project_name(root), "pdf": "", "watched": False,
+                             "state": "Erro ao ler o projeto", "conflicts": self._repairs(root)})
+            rows += found or []
         return rows
+
+    def _project_sheets(self, root):
+        sources = Sources(root)
+        key = (signature(root / "graphicsync.manifest.json"), signature(sources.path))
+        if self.cache.get(root, (None,))[0] != key:
+            project = Project(root).load()
+            project.check_files()
+            self.cache[root] = key, project.manifest
+        return self._sheets(root, self.cache[root][1], sources)
+
+    def _repairs(self, root):
+        """O manifesto estragado (disco, OneDrive) pode voltar à última cópia; o ocupado passa sozinho."""
+        try:
+            Project(root).load().check_files()
+        except GraphicSyncError as exc:
+            if exc.code != "file_unreadable" and Project(root).backups():
+                return [{"root": root, "restore": True, "name": "o ficheiro do projeto está estragado"}]
+        except Exception:
+            traceback.print_exc()
+        return []
 
     def _sheets(self, root, manifest, sources):
         rows = []
         for layout in manifest["layouts"]:
             name, guid = layout["source_layout_name"], layout["source_layout_guid"]
-            source = sources.find(name)
+            # Uma folha do Add-On pode ter o mesmo nome que um PDF: são duas.
+            source = sources.find(name) if guid == layout_guid(manifest["project_id"], name) else None
             if source and not source["path"] or layout["status"] in ("removed", "orphaned"):
                 continue
             placed = [i for i in manifest["instances"]
                       if i["source_layout_guid"] == guid and i["instance_state"] not in ("detached", "orphaned")]
-            conflicts = self._conflicts(root, manifest, guid)
-            similar = sum(o["source_layout_guid"] == guid and o["status"] == "unresolved" for o in manifest["objects"])
+            placed = [i for i in placed if self._open(manifest, i, placed)]
+            conflicts = self._conflicts(root, manifest, guid, {i["destination_instance_id"] for i in placed})
+            similar = layout.get("unresolved_objects", 0)
             if similar:
                 conflicts.append({"root": root, "layout": guid, "name": f"{similar} objetos muito parecidos entre si"})
             missing = source and signature(source["path"]) is None
@@ -303,25 +372,50 @@ class Service:
                          "watched": bool(source), "state": state, "conflicts": conflicts})
         return rows
 
-    def _conflicts(self, root, manifest, guid):
-        objects = {o["source_object_id"]: o for o in manifest["objects"] if o["source_layout_guid"] == guid}
+    @staticmethod
+    def _open(manifest, instance, others):
+        """Falso para colocações que já não existem: apagadas, nunca guardadas, ou num .af que foi apagado."""
+        paths = {d["destination_document_id"]: d["document_path"] for d in manifest["destination_documents"]}
+        path = paths.get(instance["destination_document_id"])
+        if instance["instance_state"] == "needs_relink":
+            return False
+        if path is None:
+            return not any(paths.get(i["destination_document_id"]) for i in others)
+        here = os.name == "nt" or path.startswith("/")  # em Wine o caminho é do Windows e não se consegue ver daqui
+        return not here or Path(path).exists() or not Path(path).parent.is_dir()
+
+    def _conflicts(self, root, manifest, guid, live):
         found = {}
         for row in manifest["overrides"]:
             if row["source_layout_guid"] != guid or row["override_status"] not in ("conflict", "orphaned"):
                 continue
+            if row["destination_instance_id"] not in live:
+                continue
             key = row["destination_instance_id"], row["source_object_id"]
             entry = found.setdefault(key, {
-                "root": root, "instance": key[0], "object": key[1], "name": planning.describe_object(objects.get(key[1])),
+                "root": root, "instance": key[0], "object": key[1], "name": self._object_name(root, guid, key[1]),
                 "removed": row["override_status"] == "orphaned", "what": []})
             entry["what"].append(planning.PROPERTY_NAMES.get(row["property"], "o objeto"))
         return list(found.values())
 
+    def _object_name(self, root, guid, object_id):
+        """Só se leem os objetos da folha se houver mesmo uma decisão por tomar."""
+        key, names = self.cache[root][0], self.names.get(root)
+        if not names or names[0] != key:
+            names = self.names[root] = key, {}
+        if guid not in names[1]:
+            names[1][guid] = {o["source_object_id"]: planning.describe_object(o) for o in Project(root).load().objects(guid)}
+        return names[1][guid].get(object_id) or planning.describe_object(None)
+
     def resolve(self, conflict, keep):
         project = Project(conflict["root"])
         with project.lock():
-            if "layout" in conflict:
+            if conflict.get("restore"):
+                project.restore_backup()
+            elif "layout" in conflict:
                 accept_ambiguous(project.load(), conflict["layout"])
             else:
                 planning.resolve_conflict(project.load(), conflict["instance"], conflict["object"], keep)
         self.cache.pop(conflict["root"], None)
+        self.write_catalogue()
         self.report("Decisão registada. Execute o Graphic Sync no Affinity para a aplicar.")

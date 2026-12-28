@@ -38,7 +38,7 @@ class ManifestTest(unittest.TestCase):
 
     def test_schema_rules(self):
         self.check("campo desconhecido", lambda m: m["instances"][0].update(detached=True))
-        self.check("esperado '0.5'", lambda m: m.update(schema_version="0.3"))
+        self.check("0.3' não permitido", lambda m: m.update(schema_version="0.3"))
         self.check("formato inválido", lambda m: m["instances"][0].update(last_applied_source_hash=""))
         self.check("falta 'page_width_mm'", lambda m: m["layouts"][0].pop("page_width_mm"))
         self.check("data/hora", lambda m: m.update(last_sync_utc="ontem"))

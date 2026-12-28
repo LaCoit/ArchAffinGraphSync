@@ -215,9 +215,53 @@ class JobTests(SyncCase):
         project = self.project
         project.restore_backup()
         self.assertEqual(self.project.layout(LAYOUT)["source_hash"], old)
-        for _ in range(KEEP_BACKUPS + 3):
+        for count in range(KEEP_BACKUPS + 3):
+            project.manifest["affinity_version"] = str(count)
             project.save()
         self.assertEqual(len(project.backups()), KEEP_BACKUPS)
+        project.save()  # nada mudou: nem cópia nem escrita
+        self.assertEqual(json.loads(project.backups()[-1].read_text(encoding="utf-8"))["affinity_version"], str(KEEP_BACKUPS + 1))
+        with mock.patch("graphicsync.store.MAX_BACKUP_BYTES", 1):
+            project.manifest["affinity_version"] = "fim"
+            project.save()
+        self.assertEqual(len(project.backups()), 3)
+
+    def test_project_of_an_older_version(self):
+        """Até à 0.14.0 os objetos estavam dentro do manifesto."""
+        instance = self.place()
+        project = self.project
+        old = {**project.manifest, "schema_version": "0.5", "objects": project.objects(LAYOUT)}
+        for row in old["layouts"]:
+            del row["objects_file"], row["unresolved_objects"]
+        write_json(project.manifest_path, old)
+        shutil.rmtree(project.internal / "layouts")
+        self.assertEqual(self.make()["instances"], [])
+        self.assertEqual(json.loads(project.manifest_path.read_text(encoding="utf-8"))["objects"], [])
+        self.publish(samples.plan("Sala"))
+        self.assertEqual([o["op"] for o in self.sync()["instances"][0]["operations"]], ["update"])
+        for _ in range(3):  # também se consegue voltar atrás, até antes da mudança
+            project.restore_backup()
+        self.assertTrue(self.project.objects(LAYOUT))
+        self.assertIn(instance, self.document.instances)
+
+    def test_only_the_changed_sheet_is_written(self):
+        self.publish(samples.plan())
+        self.publish(samples.plan("Outra"), guid=OTHER)
+        folder = self.root / ".graphicsync" / "layouts"
+        before = {p.name for p in folder.iterdir()}
+        project = self.project
+        self.assertEqual(project.rows, {})
+        self.publish(samples.plan("Sala"))
+        self.assertEqual(len({p.name for p in folder.iterdir()} - before), 1)
+        for path in folder.iterdir():  # já fora do alcance das cópias de segurança
+            os.utime(path, (1, 1))
+        self.publish(samples.plan("Quarto"))
+        self.publish(samples.plan("Sótão"))
+        project = self.project
+        project.check_files()
+        self.assertEqual(len(list(folder.iterdir())), 2 + 2)
+        project.restore_backup()
+        self.assertEqual(next(o for o in self.project.objects(LAYOUT) if o["object_type"] == "text")["source_properties"]["text"], "Quarto")
 
     def test_invalid_manifest_is_never_written(self):
         self.publish(samples.plan())
@@ -375,7 +419,7 @@ class PlanTests(SyncCase):
         self.publish(samples.sheet("\n".join([samples.HATCH, samples.WALL, samples.DOOR])))
         self.sync()
         self.assertNotIn(text, self.document.ids(instance))
-        self.assertIsNone(self.project.find("objects", source_object_id=text))
+        self.assertIsNone(self.project.find("objects", source_layout_guid=LAYOUT, source_object_id=text))
 
     def test_removed_in_source_but_edited_locally_is_a_conflict(self):
         instance, text = self.place(), self.find("text")
@@ -477,6 +521,90 @@ class PlanTests(SyncCase):
         planning.confirm_plan(self.project, self.document.state(), late=True)
         self.assertEqual(self.make()["instances"], [])
         self.assertEqual(self.project.instance(instance)["deleted_object_ids"], [removed])
+
+    def test_late_confirmation_keeps_older_deletes(self):
+        """O programa fechou antes de confirmar e o utilizador apagou um objeto que já lá estava."""
+        instance = self.place()
+        text = self.find("text")
+        self.publish(samples.sheet("\n".join([samples.HATCH, samples.WALL.replace("300 250 l 100 250", "300 270 l 100 270"),
+                                              samples.label("Cozinha")])))
+        self.document.apply(self.make())
+        objects = self.document.instances[instance]["objects"]
+        objects[:] = [o for o in objects if o["source_object_id"] != text]
+        planning.confirm_plan(self.project, self.document.state(), late=True)
+        self.assertEqual([o for i in self.make()["instances"] for o in i["operations"]], [])
+        self.assertEqual(self.project.instance(instance)["deleted_object_ids"], [text])
+
+    def test_order_survives_an_undone_sync(self):
+        instance = self.place(samples.sheet("\n".join([samples.HATCH, samples.WALL, samples.label("Cozinha")])))
+        before = copy.deepcopy(self.document.instances)
+        self.publish(samples.sheet("\n".join([samples.label("Cozinha"), samples.HATCH, samples.WALL])))
+        self.assertIsNotNone(self.sync()["instances"][0]["order"])
+        wanted = self.document.ids(instance)
+        self.document.instances = before  # anulado, ou fechado sem guardar
+        planning.confirm_plan(self.project, self.document.state(), late=True)
+        self.sync()
+        self.assertEqual(self.document.ids(instance), wanted)
+
+    def test_object_from_another_sheet_is_left_alone(self):
+        instance = self.place()
+        self.document.instances[instance]["objects"].insert(1, {
+            "source_object_id": "obj-de-outra-folha", "applied_hash": "x", "changed": {"fill": "x"}})
+        self.publish(samples.plan("Sala"))
+        plan = self.sync()
+        self.assertEqual({o["op"] for o in plan["instances"][0]["operations"]}, {"update"})
+        self.assertTrue(any("outra folha" in w for w in plan["warnings"]))
+        self.assertEqual(self.make()["instances"], [])
+        self.assertIn("obj-de-outra-folha", self.document.ids(instance))
+
+    def test_layer_switched_off_and_on_keeps_local_work(self):
+        for synchronise in (False, True):
+            with self.subTest(synchronise=synchronise):
+                self.setUp()
+                instance = self.place()
+                text = self.find("text")
+                objects = self.document.instances[instance]["objects"]
+                objects[:] = [o for o in objects if o["source_object_id"] != text]
+                self.sync()
+                self.publish(samples.sheet("\n".join([samples.HATCH, samples.WALL])))
+                if synchronise:
+                    self.sync()
+                self.publish(samples.plan())
+                self.sync()
+                self.assertNotIn(text, self.document.ids(instance))
+                self.assertEqual(self.find("text"), text)
+
+    def test_conflict_disappears_when_the_source_goes_back(self):
+        instance = self.place()
+        text = self.find("text")
+        self.document.object(instance, text)["changed"]["text.content"] = "O meu"
+        self.sync()
+        self.publish(samples.plan("Outro"))
+        self.assertTrue(self.make()["conflicts"])
+        self.publish(samples.plan())
+        self.assertFalse(self.make()["conflicts"])
+        self.assertEqual([o["override_status"] for o in self.project.overrides(instance)], ["active"])
+
+    def test_sheet_pasted_from_another_document_needs_its_own_id(self):
+        instance = self.place()
+        state = self.document.state()
+        state["document"].update(persistent_uuid="outro", path="C:\\Obra\\outro.af")
+        with self.assertRaises(GraphicSyncError) as caught:
+            planning.make_plan(self.project, state)
+        self.assertEqual((caught.exception.code, caught.exception.details), ("instance_elsewhere", {"instances": [instance]}))
+
+    def test_job_of_another_folder_is_refused(self):
+        other = self.root.parent / "Outro"
+        (other / ".staging" / "x").mkdir(parents=True)
+        path = self.job({LAYOUT: samples.plan()}, project_directory=str(other), staging_directory=str(other / ".staging" / "x"))
+        self.assertCode("path_unsafe", process_job, path)
+
+    def test_ambiguous_objects_before_the_first_placement(self):
+        def labels(*places):
+            return samples.sheet("\n".join(samples.label("P1", x, y) for x, y in places))
+        self.publish(labels((100, 100), (300, 300)))
+        self.publish(labels((200, 200)))
+        self.assertEqual([o["status"] for o in self.project.objects(LAYOUT) if o["status"] != "removed"], ["new"])
 
     def test_incomplete_apply_is_refused(self):
         self.publish(samples.plan())

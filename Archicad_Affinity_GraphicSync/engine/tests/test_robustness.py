@@ -73,7 +73,7 @@ class RobustnessTests(SyncCase):
         project = self.project
         row = dict(project.objects(LAYOUT)[0], source_object_id="so-no-pdf", source_hash="f" * 64)
         row["source_properties"] = {**row["source_properties"], "unsupported": ["blend_or_mask"]}
-        project.manifest["objects"].append(row)
+        project.rows[LAYOUT].append(row)
         self.assertEqual(changes.for_instance(project, project.manifest["instances"][0])["new"], [])
 
     def test_object_with_two_conflicts_is_one_object(self):

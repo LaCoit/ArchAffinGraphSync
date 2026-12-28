@@ -99,12 +99,13 @@ def command_import(args):
 
 
 def command_status(args):
-    m = Project(args.project).load().manifest
+    project = Project(args.project).load()
+    m = project.manifest
     lines = [f"Projeto {m['project_id']}, última sincronização: {m['last_sync_utc'] or 'nunca'}"]
     data = {"project_id": m["project_id"], "last_sync_utc": m["last_sync_utc"], "layouts": []}
     for layout in m["layouts"]:
         guid = layout["source_layout_guid"]
-        objects = [o for o in m["objects"] if o["source_layout_guid"] == guid]
+        objects = project.objects(guid)
         unresolved = sum(o["status"] == "unresolved" for o in objects)
         alive = sum(o["status"] != "removed" for o in objects)
         row = {"guid": guid, "id": layout["source_layout_id"], "name": layout["source_layout_name"],

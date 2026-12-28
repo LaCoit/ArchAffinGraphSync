@@ -59,9 +59,125 @@ class ServiceCase(unittest.TestCase):
         self.export(text)
         self.service.add_pdf(self.pdf)
         self.synchronise(place=[self.catalogue()[0]["layouts"][0]["guid"]])
+        self.first = self.document.state()["instances"]
 
     def state(self):
         return [row["state"] for row in self.service.sheets()]
+
+
+class TroubleTests(ServiceCase):
+    """Um ficheiro estragado ou ocupado num projeto não pode parar os outros nem perder nada."""
+
+    def second(self):
+        folder = self.home / "Outra"
+        folder.mkdir()
+        self.export("Quarto", folder / "Corte.pdf")
+        self.service.add_pdf(folder / "Corte.pdf")
+        return next(Path(p["folder"]) for p in self.catalogue() if Path(p["folder"]) != self.root)
+
+    def test_broken_manifest_is_shown_and_can_be_repaired(self):
+        self.place("Cozinha")
+        other = self.second()
+        (self.root / "graphicsync.manifest.json").write_text("{", encoding="utf-8")
+        self.service = self.start()
+        self.service.step()
+        rows = {r["root"]: r for r in self.service.sheets()}
+        self.assertEqual(rows[self.root]["state"], "Erro ao ler o projeto")
+        self.assertEqual(rows[other]["state"], "Pronta a colocar no Affinity")
+        self.assertEqual(len(self.catalogue()[0]["layouts"]), 1)  # a lista do script mantém-se
+        self.service.resolve(rows[self.root]["conflicts"][0], "source")
+        self.assertNotIn("Erro ao ler o projeto", self.state())
+
+    def test_broken_list_is_rebuilt(self):
+        self.place("Cozinha")
+        for text in ("", "{}", '{"projects": [1]}'):
+            (self.home / "GraphicSync" / "folhas.json").write_text(text, encoding="utf-8")
+            self.service = self.start()
+            self.assertEqual(self.state(), ["Em dia"])
+
+    def test_unexpected_error_does_not_stop_the_others(self):
+        self.place("Cozinha")
+        other = self.second()
+        write_json(other / ".graphicsync" / "sources.json", {})
+        self.service.roots.reverse()
+        for _ in range(3):
+            self.assertIn("plan", self.ask(action="plan"))
+        self.assertEqual(sum("Erro inesperado" in m for m in self.messages if "pasta PDF" not in m), 3 - 1)
+
+    def test_busy_accepted_pdf_is_tried_again(self):
+        from graphicsync import jobs
+        self.place("Cozinha")
+        self.export("Sala")
+        real, busy = jobs.write_atomic, [True]
+
+        def write(path, data):
+            if busy[0] and path.suffix == ".pdf":
+                raise PermissionError("ocupado")
+            real(path, data)
+        with mock.patch("graphicsync.jobs.write_atomic", write), mock.patch("graphicsync.service.RETRY_SECONDS", 0):
+            reply = self.ask(action="plan")
+            self.assertTrue(any("ocupado" in w for w in reply["plan"]["warnings"]), reply)
+            self.assertNotIn("  Sem alterações.", self.messages)
+            busy[0] = False
+            self.service.step()
+            self.service.step()
+        self.assertEqual(self.state(), ["Há alterações: atualizar no Affinity"])
+
+    def test_busy_job_stays_pending(self):
+        self.place("Cozinha")
+        staging = self.root / ".staging" / "j"
+        staging.mkdir(parents=True)
+        (staging / "job.json").write_text("{}", encoding="utf-8")
+        with mock.patch("graphicsync.exchange.process_job", side_effect=GraphicSyncError("file_unreadable", "ocupado")):
+            self.service.step()
+        self.assertFalse((staging / "job.failed.json").exists())
+
+    def test_forgotten_test_document_does_not_count(self):
+        self.place("Cozinha")
+        self.document = FakeDocument()
+        self.document.path = None
+        state = self.document.state()
+        state["document"]["persistent_uuid"] = "teste"
+        self.document.state = lambda: state
+        guid = self.catalogue()[0]["layouts"][0]["guid"]
+        plan = self.ask(action="plan", place=[guid])["plan"]
+        FakeDocument.apply(self.document, plan)
+        state["instances"] = list(self.document.instances.values())
+        self.ask(action="confirm")
+        self.document = FakeDocument()
+        self.document.instances = {i["destination_instance_id"]: i for i in self.first}
+        self.export("Sala")
+        self.synchronise()
+        self.assertEqual(self.state(), ["Em dia"])
+
+    def test_names_windows_refuses(self):
+        self.assertEqual(self.service.new_project("CON").name, "Projeto CON")
+
+    def test_pdf_folder_behind_a_link(self):
+        link = self.home / "atalho"
+        link.symlink_to(self.home / "GraphicSync", target_is_directory=True)
+        service = Service(link, self.messages.append)
+        root = service.new_project("Casa")
+        self.export("Cozinha", root / "PDF" / "Planta.pdf")
+        for _ in range(4):
+            service.step()
+        self.assertEqual(service.roots, [root])
+        self.assertEqual([r["name"] for r in service.sheets()], ["Planta"])
+
+
+class NamesTests(ServiceCase):
+    def test_add_on_sheet_survives_the_pdf_with_the_same_name(self):
+        from tests.test_sync import SyncCase
+        self.place("Cozinha")
+        helper = SyncCase()
+        helper.root, helper.jobs = self.root, 0
+        helper.job({"F0000000-0000-0000-0000-000000000001": samples.plan("Do Archicad")},
+                   project_id=Project(self.root).load().manifest["project_id"])
+        self.service.step()
+        self.assertEqual(len(self.state()), 2)
+        self.service.forget(self.root, "Planta")
+        self.assertEqual([r["pdf"] for r in self.service.sheets()], ["publicado pelo Add-On"])
+        self.assertEqual(len(self.catalogue()[0]["layouts"]), 1)
 
 
 class ServiceTests(ServiceCase):
@@ -119,7 +235,7 @@ class ServiceTests(ServiceCase):
 
     def decide(self, keep):
         self.place("Cozinha")
-        text = next(o["source_object_id"] for o in Project(self.root).load().manifest["objects"]
+        text = next(o["source_object_id"] for o in Project(self.root).load().objects(self.catalogue()[0]["layouts"][0]["guid"])
                     if o["object_type"] == "text")
         self.document.object(next(iter(self.document.instances)), text)["changed"]["text.content"] = "Meu"
         self.export("Sala")
@@ -141,7 +257,7 @@ class ServiceTests(ServiceCase):
     def test_similar_objects_are_decided_in_the_window(self):
         self.place()
         project = Project(self.root).load()
-        project.manifest["objects"][0]["status"] = "unresolved"
+        project.objects(project.manifest["layouts"][0]["source_layout_guid"])[0]["status"] = "unresolved"
         project.save()
         (choice,) = self.service.sheets()[0]["conflicts"]
         self.assertIn("1 objetos muito parecidos", choice["name"])

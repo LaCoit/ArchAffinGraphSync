@@ -110,7 +110,9 @@ def refresh(root, importer, rows=None):
             if row["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest():
                 sources.record(name, path, seen)  # exportado de novo, sem diferenças
                 continue
-            responses.append(importer(root, path, name))
+            response = importer(root, path, name)
+            responses.append(response)
+            warnings += [f"{name}: {e['message']} Foi usada a versão anterior." for e in response["errors"]]
         except OSError as exc:  # ainda aberto pelo Archicad: tenta-se outra vez
             warnings.append(f"{name}: não foi possível abrir o PDF ({exc}); foi usada a versão anterior.")
         except GraphicSyncError as exc:

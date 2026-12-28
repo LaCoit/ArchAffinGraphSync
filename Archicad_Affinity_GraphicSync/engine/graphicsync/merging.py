@@ -62,18 +62,22 @@ def clusters(items):
 
     cells = {}
     for index, item in enumerate(items):
-        x0, y0, x1, y1 = item["bounds"]
-        x0, y0, x1, y1 = x0 - GAP, y0 - GAP, x1 + GAP, y1 + GAP
+        X0, Y0, X1, Y1 = item["bounds"]
+        x0, y0, x1, y1 = X0 - GAP, Y0 - GAP, X1 + GAP, Y1 + GAP
         for cx in range(int(x0 // CELL), int(x1 // CELL) + 1):
             for cy in range(int(y0 // CELL), int(y1 // CELL) + 1):
                 # Por célula basta um representante de cada conjunto já ligado que ainda não toque neste.
                 near = cells.setdefault((cx, cy), [])
+                whole = X0 <= cx * CELL and X1 >= (cx + 1) * CELL and Y0 <= cy * CELL and Y1 >= (cy + 1) * CELL
                 for other in near:
                     b = items[other]["bounds"]
                     if b[0] <= x1 and b[2] >= x0 and b[1] <= y1 and b[3] >= y0:
                         a, z = sorted((find(index), find(other)))
                         parent[z] = a
-                near.append(index)
+                if whole:  # tapa a célula toda: quem vier a seguir toca sempre nele, os outros já não fazem falta
+                    near[:] = [index]
+                else:
+                    near.append(index)
     result = {}
     for index, item in enumerate(items):
         result.setdefault(find(index), []).append(item)

@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
 from . import GraphicSyncError, __version__
@@ -39,7 +40,7 @@ def check(current=__version__):
         digest = re.fullmatch(r"sha256:([0-9a-f]{64})", asset.get("digest") or "")
         url = asset["browser_download_url"]
         newer = _number(release["tag_name"]) > _number(current)
-    except (OSError, ValueError, KeyError, StopIteration, TypeError):
+    except (OSError, HTTPException, ValueError, KeyError, StopIteration, TypeError):
         return None
     if not newer or not digest or not (test or url.startswith(f"https://github.com/{REPOSITORY}/releases/download/")):
         return None
@@ -56,7 +57,7 @@ def download(found, program):
             while block := reply.read(1 << 18):
                 digest.update(block)
                 out.write(block)
-    except OSError as exc:
+    except (OSError, HTTPException) as exc:
         discard(new)
         raise GraphicSyncError("update", f"Não foi possível descarregar a versão nova ({exc}). A atual continua a funcionar.") from exc
     if digest.hexdigest() != found["sha256"]:

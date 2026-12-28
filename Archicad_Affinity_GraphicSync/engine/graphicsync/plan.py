@@ -5,6 +5,7 @@ fazer). O motor nunca toca no documento; o Adapter nunca decide nada sozinho.
 Formatos em specs/affinity-exchange.md.
 """
 import uuid
+from collections import Counter
 
 from . import GraphicSyncError
 from .jobs import needs_fallback
@@ -179,13 +180,20 @@ def adopt_instance(project, document, scanned, warn):
         if not origin or origin["source_layout_guid"] != scanned["source_layout_guid"]:
             warn(f"'{name}' tem um ID que este projeto não conhece; foi ignorada.")
             return None
+        # O estado do original só vale para a cópia se ela for da mesma sincronização.
+        same = scanned.get("last_sync_id") == origin.get("last_sync_id")
         row = {**origin, "destination_instance_id": instance_id, "created_from_instance_id": origin_id,
                "deleted_object_ids": list(origin.get("deleted_object_ids", [])),
-               "applied_objects": [dict(a) for a in origin.get("applied_objects", [])],
+               "applied_objects": [dict(a) for a in origin.get("applied_objects", [])] if same else [
+                   {"source_object_id": o["source_object_id"], "source_hash": o["applied_hash"]} for o in scanned["objects"]],
                "last_sync_id": scanned.get("last_sync_id"), "instance_state": "linked"}
         project.manifest["instances"].append(row)
         project.manifest["overrides"] += [
             {**o, "destination_instance_id": instance_id} for o in project.overrides(origin_id)]
+    elif row["destination_document_id"] != document["destination_document_id"]:
+        # Colada de outro documento, ou cópia registada e fechada sem guardar: partilhar o ID misturava os dois.
+        raise GraphicSyncError("instance_elsewhere", f"A folha '{name}' é uma cópia de outro documento e ainda usa o ID dele.",
+                               instances=[instance_id])
     if row["source_layout_guid"] != scanned["source_layout_guid"]:
         warn(f"'{name}' aponta para um Layout diferente do registado; foi ignorada.")
         return None
@@ -252,9 +260,16 @@ def plan_instance(project, instance, scanned, plan):
     for key, default in (("deleted_object_ids", []), ("applied_objects", []), ("last_sync_id", None)):
         instance.setdefault(key, default)
     ids = [o["source_object_id"] for o in scanned["objects"]]
-    blocked = {i for i in ids if ids.count(i) > 1} if len(set(ids)) < len(ids) else set()
+    blocked = {i for i, count in Counter(ids).items() if count > 1}
     if blocked:
         warn(f"'{name}' tem {len(blocked)} objetos duplicados à mão com o mesmo ID; não serão atualizados.")
+    source = project.objects(guid)
+    by_id = {o["source_object_id"]: o for o in source}
+    ours = by_id.keys() | {a["source_object_id"] for a in instance["applied_objects"]}
+    foreign = set(ids) - ours
+    if foreign:  # arrastados ou colados de outra folha: não são desta, não se mexe neles
+        warn(f"'{name}' tem {len(foreign)} objetos que vieram de outra folha; ficaram como estão.")
+        scanned = {**scanned, "objects": [o for o in scanned["objects"] if o["source_object_id"] in ours]}
     read_local_changes(project, instance, scanned, blocked, warn)
 
     layout = project.layout(guid)
@@ -271,7 +286,6 @@ def plan_instance(project, instance, scanned, plan):
         overrides.setdefault(row["source_object_id"], []).append(row)
 
     operations, unresolved = [], 0
-    source = project.objects(guid)
     live = [o for o in source if o["status"] != "removed"]
     placed = [o["source_object_id"] for o in live if o["source_object_id"] in present]
     previous = None  # último objeto da origem que já existe no destino, para inserir na ordem certa
@@ -287,13 +301,16 @@ def plan_instance(project, instance, scanned, plan):
                                    "after": previous, "source": content})
                 previous = object_id
         else:
+            for row in overrides.get(object_id, []):  # volta a "conflict" se o choque continuar
+                if row["override_status"] in ("conflict", "orphaned"):
+                    row["override_status"] = "active"
             operation = plan_update(plan, instance, item, present[object_id], revisions, overrides.get(object_id, []))
             if operation:
                 operations.append(operation)
         if object_id in present:
             previous = object_id
 
-    alive, by_id = {o["source_object_id"] for o in live}, {o["source_object_id"]: o for o in source}
+    alive = {o["source_object_id"] for o in live}
     for object_id in present:
         if object_id in alive or object_id in blocked:
             continue
@@ -319,7 +336,7 @@ def plan_instance(project, instance, scanned, plan):
     return {
         "action": "update", "destination_instance_id": instance_id, "source_layout_guid": guid,
         "name": name, "source_hash": layout["source_hash"], "base_sync_id": scanned.get("last_sync_id"),
-        "base_object_ids": ids, "operations": operations, "order": order,
+        "base_object_ids": ids, "operations": operations, "order": order, "object_order": list(by_id),
         "images": project.images_directory(guid), "views": view_objects(project, guid),
     }
 
@@ -406,10 +423,11 @@ def plan_order(instance, scanned, source_order, warn):
     common = set(source_order)
     applied = [a["source_object_id"] for a in instance["applied_objects"] if a["source_object_id"] in common]
     current = [o["source_object_id"] for o in scanned["objects"] if o["source_object_id"] in common]
-    wanted = [i for i in source_order if i in set(applied)]
+    known = set(applied)
+    wanted = [i for i in source_order if i in known]
     if applied == wanted or len(set(current)) < len(current):
         return None
-    if [i for i in current if i in set(applied)] != applied:
+    if [i for i in current if i in known] != applied:
         warn(f"'{instance['instance_name']}': a ordem mudou na origem e também no Affinity; ficou a local.")
         return None
     return source_order
@@ -417,8 +435,9 @@ def plan_order(instance, scanned, source_order, warn):
 
 def plan_new_instance(project, guid, warn):
     layout = project.layout(guid)
-    operations, skipped, previous = [], 0, None
+    operations, skipped, previous, unresolved = [], 0, None, 0
     for item in project.objects(guid):
+        unresolved += item["status"] == "unresolved"
         if item["status"] in ("removed", "unresolved"):
             continue
         if needs_fallback(item["source_properties"]):
@@ -427,6 +446,8 @@ def plan_new_instance(project, guid, warn):
         operations.append({"op": "create", "object_id": item["source_object_id"], "hash": item["source_hash"],
                            "after": previous, "source": item["source_properties"]})
         previous = item["source_object_id"]
+    if unresolved:
+        warn(f"'{layout['source_layout_name']}': faltam {unresolved} objetos por resolver. Use Decidir... na janela Graphic Sync.")
     if skipped:
         warn(f"'{layout['source_layout_name']}': {skipped} objetos só existem no PDF. "
              f"Pode ligar {layout['output_path']} por baixo.")
@@ -434,6 +455,7 @@ def plan_new_instance(project, guid, warn):
         "action": "create", "destination_instance_id": f"inst-{uuid.uuid4().hex[:16]}", "source_layout_guid": guid,
         "name": layout["source_layout_name"], "source_hash": layout["source_hash"], "base_sync_id": None,
         "base_object_ids": [], "operations": operations, "order": None,
+        "object_order": [o["source_object_id"] for o in project.objects(guid)],
         "images": project.images_directory(guid), "views": view_objects(project, guid),
         "page": {"width_mm": layout["page_width_mm"], "height_mm": layout["page_height_mm"]},
     }
@@ -463,7 +485,8 @@ def confirm_plan(project, state, late=False):
                     confirm_instance(project, plan, entry, instance, row, sync_id, late)
                     confirmed.append(entry["destination_instance_id"])
     if confirmed:
-        prune_removed(project)
+        prune_removed(project, {i["source_layout_guid"] for i in project.manifest["instances"]
+                                if i["destination_instance_id"] in confirmed})
         project.manifest["last_sync_utc"] = now()
         project.save()
     return confirmed
@@ -480,14 +503,22 @@ def confirm_instance(project, plan, entry, scanned, row, sync_id, late):
     present = {o["source_object_id"]: o["applied_hash"] for o in scanned["objects"]}
     expected = {o["object_id"]: o["hash"] for o in entry["operations"] if o["op"] != "delete"}
     missing = {k: v for k, v in expected.items() if k not in present}
+    applied = {a["source_object_id"]: a["source_hash"] for a in row.get("applied_objects", [])}
     if late:
+        # Também o que já lá estava antes deste plano: se falta agora, foi o utilizador que o apagou.
+        dropped = {o["object_id"] for o in entry["operations"] if o["op"] == "delete"}
+        missing.update({i: applied[i] for i in entry["base_object_ids"]
+                        if i in applied and i not in present and i not in dropped})
         present.update(missing)
     elif missing:
         raise GraphicSyncError("apply_incomplete", f"'{entry['name']}': faltam {len(missing)} objetos do plano. "
                                "Anule a sincronização no Affinity e tente de novo.")
-    z = {o["source_object_id"]: o["source_properties"]["z"] for o in project.objects(guid)}
+    # A ordem é a do plano: o PDF pode ter mudado entretanto, e a ordem nova ainda não está no documento.
+    source = [o["source_object_id"] for o in project.objects(guid)]
+    rank = {i: n for n, i in enumerate(entry.get("object_order") or source)}
+    ours = rank.keys() | applied.keys() | expected.keys() | set(source)
     row["applied_objects"] = [{"source_object_id": i, "source_hash": h}
-                              for i, h in sorted(present.items(), key=lambda kv: (z.get(kv[0], -1), kv[0]))]
+                              for i, h in sorted(present.items(), key=lambda kv: rank.get(kv[0], -1)) if i in ours]
     row["last_sync_id"] = sync_id
     if not any(c["destination_instance_id"] == instance_id for c in plan["conflicts"]):
         row["last_applied_source_hash"] = entry["source_hash"]
@@ -497,14 +528,15 @@ def confirm_instance(project, plan, entry, scanned, row, sync_id, late):
         if not (o["destination_instance_id"] == instance_id and (o["source_object_id"], o["property"]) in done)]
 
 
-def prune_removed(project):
+def prune_removed(project, guids):
     """Esquece objetos removidos na origem que nenhuma instância ainda mostra."""
     used = {(i["source_layout_guid"], a["source_object_id"])
             for i in project.manifest["instances"] for a in i.get("applied_objects", [])}
     used |= {(o["source_layout_guid"], o["source_object_id"]) for o in project.manifest["overrides"]}
-    project.manifest["objects"] = [
-        o for o in project.manifest["objects"]
-        if o["status"] != "removed" or (o["source_layout_guid"], o["source_object_id"]) in used]
+    # Se voltarem no Archicad, continuam apagados no Affinity.
+    used |= {(i["source_layout_guid"], o) for i in project.manifest["instances"] for o in i.get("deleted_object_ids", [])}
+    for guid in guids:
+        project.rows[guid] = [o for o in project.objects(guid) if o["status"] != "removed" or (guid, o["source_object_id"]) in used]
 
 
 # --- decisões do utilizador -----------------------------------------------------------

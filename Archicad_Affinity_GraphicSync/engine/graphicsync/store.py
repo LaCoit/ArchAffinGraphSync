@@ -1,6 +1,7 @@
 """Estado do projeto em disco: manifesto, revisões de objetos, backups e trinco.
 
-    graphicsync.manifest.json     estado aceite
+    graphicsync.manifest.json     estado aceite, sem os objetos
+    .graphicsync/layouts/         os objetos de cada Layout; o manifesto diz qual é o ficheiro que vale
     exports/<layout>.pdf          PDF aceite, em caminho estável (pode ser ligado no Affinity)
     exports/images/<layout>/      imagens do Layout, que o script põe no documento
     .graphicsync/objects/         conteúdo de cada objeto por hash, para saber o que mudou
@@ -20,9 +21,10 @@ from . import GraphicSyncError
 from .raster import png
 from .validation import validate
 
-SCHEMA_VERSION = "0.5"
+SCHEMA_VERSION = "0.6"
 STAMP_LENGTH = len("20261224T010203000004Z")
-KEEP_BACKUPS = 30
+KEEP_BACKUPS = 15
+MAX_BACKUP_BYTES = 200 * 1024 * 1024
 REFERENCES = ".refs"  # ao lado de cada plano: as versões de objetos que ele põe no documento
 
 
@@ -77,8 +79,12 @@ def write_atomic(path, data):
         raise
 
 
+def as_json(value):
+    return (json.dumps(value, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def write_json(path, value):
-    write_atomic(path, (json.dumps(value, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+    write_atomic(path, as_json(value))
 
 
 def read_json(path, what):
@@ -105,6 +111,7 @@ class Project:
         self.manifest_path = self.root / "graphicsync.manifest.json"
         self.internal = self.root / ".graphicsync"
         self.manifest = None
+        self.rows = {}  # objetos por Layout, lidos só quando fazem falta: 22 folhas reais são 290 MB
 
     # --- manifesto -------------------------------------------------------------
 
@@ -117,27 +124,75 @@ class Project:
             "affinity_version": None, "last_sync_utc": None, "destination_documents": [],
             "layouts": [], "objects": [], "instances": [], "overrides": [],
         }
+        self.rows = {}
         self.save()
 
     def load(self):
         self.manifest = read_json(self.manifest_path, "o manifesto do projeto")
-        self.check()
+        self.check(self.manifest.get("objects"))
+        self._unpack()
         return self
 
-    def check(self):
-        errors = validate(self.manifest)
+    def _unpack(self):
+        """Até à 0.14.0 os objetos estavam todos no manifesto; passam para ficheiros na próxima gravação."""
+        self.rows = {}
+        for item in self.manifest["objects"]:
+            self.rows.setdefault(item["source_layout_guid"], []).append(item)
+        self.manifest.update(objects=[], schema_version=SCHEMA_VERSION)
+
+    def check(self, objects=()):
+        """`objects`: os que vão mudar. Os dos outros Layouts já foram validados quando se gravaram."""
+        errors = validate({**self.manifest, "objects": objects})
         if errors:
             raise GraphicSyncError("manifest_invalid", "Manifesto inválido: " + "; ".join(errors[:5]))
 
     def save(self):
         """Valida, guarda a versão anterior em backup e só depois troca."""
-        self.check()
+        changed = {}
+        for guid, rows in self.rows.items():
+            data = json.dumps({"objects": rows}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            layout = self.find("layouts", source_layout_guid=guid) or {}
+            name = f"{safe_name(guid)}-{hashlib.sha256(data).hexdigest()[:16]}.json"
+            if layout.get("objects_file") != name:
+                changed[guid] = layout, name, data
+        self.check([row for guid in changed for row in self.rows[guid]])
+        for guid, (layout, name, data) in changed.items():
+            write_atomic(self.internal / "layouts" / name, data)
+            layout.update(objects_file=name, unresolved_objects=sum(o["status"] == "unresolved" for o in self.rows[guid]))
+        self._save_manifest()
+
+    def _save_manifest(self):
+        data = as_json(self.manifest)
         if self.manifest_path.exists():
             previous = self.manifest_path.read_bytes()
+            if previous == data:
+                return
             write_atomic(backup_path(self.internal / "backups", "manifest", ".json"), previous)
-            for old in self.backups()[:-KEEP_BACKUPS]:
+            keep = max(3, min(KEEP_BACKUPS, MAX_BACKUP_BYTES // len(previous)))
+            for old in self.backups()[:-keep]:
                 discard(old)
-        write_json(self.manifest_path, self.manifest)
+            self._retire(previous)
+        write_atomic(self.manifest_path, data)
+
+    def _retire(self, previous):
+        """Os objetos de versões anteriores ficam enquanto houver uma cópia de segurança que precise deles."""
+        folder, used = self.internal / "layouts", {row.get("objects_file") for row in self.manifest["layouts"]}
+        for name in {row.get("objects_file") for row in json.loads(previous)["layouts"]} - used - {None}:
+            with contextlib.suppress(OSError):
+                os.utime(folder / name)  # é a partir de agora que deixa de fazer falta
+        oldest = self.backups()[0].stat().st_mtime
+        for path in folder.glob("*.json"):
+            with contextlib.suppress(OSError):
+                if path.name not in used and path.stat().st_mtime < oldest - 1:
+                    path.unlink()
+
+    def check_files(self):
+        for layout in self.manifest["layouts"]:
+            if layout.get("objects_file") and not self._objects_path(layout).is_file():
+                raise GraphicSyncError("objects_missing", f"Falta um ficheiro do projeto: {self._objects_path(layout)}")
+
+    def _objects_path(self, layout):
+        return self.internal / "layouts" / layout["objects_file"]
 
     def backups(self):
         return stamped(self.internal / "backups", "manifest")
@@ -147,7 +202,9 @@ class Project:
         if not backups:
             raise GraphicSyncError("no_backup", "Não há nenhum backup do manifesto.")
         self.manifest = read_json(backups[-1], "o backup")
-        self.check()
+        self.check(self.manifest.get("objects"))
+        self._unpack()
+        self.check_files()
         write_atomic(self.manifest_path, backups[-1].read_bytes())
         backups[-1].unlink()
 
@@ -176,7 +233,8 @@ class Project:
     # --- acesso ----------------------------------------------------------------
 
     def find(self, section, **keys):
-        for row in self.manifest[section]:
+        rows = self.objects(keys["source_layout_guid"]) if section == "objects" else self.manifest[section]
+        for row in rows:
             if all(row.get(k) == v for k, v in keys.items()):
                 return row
         return None
@@ -194,8 +252,12 @@ class Project:
         return row
 
     def objects(self, guid):
-        rows = [o for o in self.manifest["objects"] if o["source_layout_guid"] == guid]
-        return sorted(rows, key=lambda o: o["source_properties"]["z"])
+        if guid not in self.rows:
+            layout = self.find("layouts", source_layout_guid=guid)
+            if not layout or not layout.get("objects_file"):
+                return []
+            self.rows[guid] = read_json(self._objects_path(layout), "os objetos do Layout")["objects"]
+        return sorted(self.rows[guid], key=lambda o: o["source_properties"]["z"])
 
     def overrides(self, instance_id):
         return [o for o in self.manifest["overrides"] if o["destination_instance_id"] == instance_id]

@@ -1,5 +1,6 @@
 """O que vai dentro do programa: o script do Affinity, o Add-On do Archicad e o guia."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,7 +62,8 @@ def install_addon(folders=None):
 
 def install_addon_as_administrator():
     """Pede a permissão ao Windows e espera. Verdadeiro se o Add-On ficou igual ao do programa."""
-    target = f"Start-Process -FilePath '{sys.executable.replace(chr(39), chr(39) * 2)}' -ArgumentList '{INSTALL}' -Verb RunAs -Wait"
+    program = re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", sys.executable)  # o PowerShell trata-as todas como plicas
+    target = f"Start-Process -FilePath '{program}' -ArgumentList '{INSTALL}' -Verb RunAs -Wait"
     subprocess.run(["powershell", "-NoProfile", "-Command", target], check=False,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     data = asset(ADDON).read_bytes()

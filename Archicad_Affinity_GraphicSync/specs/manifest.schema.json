@@ -15,7 +15,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "0.5"
+      "enum": ["0.5", "0.6"]
     },
     "project_id": {
       "type": "string",
@@ -168,6 +168,15 @@
           "items": {
             "type": "string"
           }
+        },
+        "objects_file": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+\\.json$",
+          "description": "Ficheiro em .graphicsync/layouts com os objetos deste Layout; a lista objects do manifesto fica vazia. Só no 0.6."
+        },
+        "unresolved_objects": {
+          "type": "number",
+          "description": "Quantos objetos deste Layout esperam por uma decisão."
         },
         "views": {
           "type": "array",

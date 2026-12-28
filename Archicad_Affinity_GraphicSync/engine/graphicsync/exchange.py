@@ -19,6 +19,7 @@ from .store import Project, backup_path, discard, read_json, safe_name, stamped,
 
 KEEP_DOCUMENT_BACKUPS = 10
 FAILED = "job.failed.json"
+PASSING = ("project_busy", "file_unreadable", "file_error")  # um ficheiro ocupado: tenta-se outra vez
 
 
 def write_layouts(project):
@@ -44,7 +45,7 @@ def run_job(path):
     try:
         response = process_job(path)
     except GraphicSyncError as exc:
-        if exc.code != "project_busy":
+        if exc.code not in PASSING:
             write_json(staging / FAILED, {"code": exc.code, "message": exc.message})
         raise
     if response["status"] != "success":
@@ -74,12 +75,13 @@ def import_pdf(root, pdf, name=None, layout_id=""):
         response = import_data(root, data, name, layout_id)
     except GraphicSyncError as exc:
         if Project(root).manifest_path.exists():
-            busy = exc.code == "project_busy"  # por ler: quem tem o projeto aberto trata dele a seguir
+            busy = exc.code in PASSING  # por ler: tenta-se outra vez
             Sources(root).record(name, pdf, None if busy else seen, error=None if busy else exc.message)
         raise
     error = "; ".join(e["message"] for e in response["errors"]) or None
     if Project(root).manifest_path.exists():
-        Sources(root).record(name, pdf, seen, None if error else data, error)
+        busy = any(e["code"] in PASSING for e in response["errors"])
+        Sources(root).record(name, pdf, None if busy else seen, None if error else data, None if busy else error)
     return response
 
 
@@ -205,7 +207,7 @@ def answer_request(root):
         reply = handle_request(root, request)
         reply.get("plan", reply).setdefault("warnings", []).extend(warnings)
     except GraphicSyncError as exc:
-        reply = {"error": {"code": exc.code, "message": exc.message}}
+        reply = {"error": {"code": exc.code, "message": exc.message, **exc.details}}
     except Exception as exc:  # sem resposta, o script ficava parado até ao limite de tempo
         traceback.print_exc()
         reply = {"error": {"code": "unexpected", "message": f"Erro no motor ({type(exc).__name__}): {exc}"}}

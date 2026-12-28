@@ -43,10 +43,12 @@ class Worker(threading.Thread):
 
     def run(self):
         with Pulse(lambda: list(self.service.roots)):
-            while not self.stopped.is_set():
+            while not self.stopped.is_set() or not self.tasks.empty():  # ao fechar, acaba o que já foi pedido
                 try:
                     function, args = self.tasks.get(timeout=0.5)
                 except queue.Empty:
+                    if self.stopped.is_set():
+                        break
                     function, args = self.service.step, ()
                 self.busy = True
                 try:
@@ -86,8 +88,14 @@ class OnlyOne:
         """Lista de PDFs por cada vez que alguém voltou a abrir o programa."""
         received = []
         for path in sorted(self.inbox.glob("*.json")):
-            with contextlib.suppress(GraphicSyncError):
-                received.append(read_json(path, "o pedido")["paths"])
+            try:
+                paths = read_json(path, "o pedido").get("paths")
+            except GraphicSyncError as exc:
+                if exc.code == "file_unreadable":  # ocupado por instantes: fica para a volta seguinte
+                    continue
+                paths = None
+            if isinstance(paths, list) and all(isinstance(p, str) for p in paths):
+                received.append(paths)
             discard(path)
         return received
 
@@ -174,7 +182,8 @@ class Window:
             self.root.deiconify()
             self.root.lift()
         while not self.messages.empty():
-            self.write(self.messages.get())
+            message = self.messages.get()
+            message() if callable(message) else self.write(message)
         sheets = self.worker.sheets
         view = [(str(r["root"]), r["name"], r["state"], str(r["pdf"])) for r in sheets]
         if view != self.shown:
@@ -261,16 +270,19 @@ class Window:
             try:
                 update.swap(update.download(found, sys.executable), sys.executable)
                 self.restarting = True
-            except GraphicSyncError as exc:
-                self.messages.put(exc.message)
-                self.root.after(0, lambda: self.update_button.state(["!disabled"]))
+            except Exception as exc:
+                self.messages.put(getattr(exc, "message", None) or f"Erro inesperado ({type(exc).__name__}): {exc}")
+                self.messages.put(lambda: self.update_button.state(["!disabled"]))
         threading.Thread(target=work, daemon=True).start()
 
     def new_project(self):
         from tkinter import simpledialog
         name = simpledialog.askstring("Novo projeto", "Nome do projeto:", parent=self.root)
         if name and name.strip():
-            self.worker.do(lambda: self.root.after(0, self.open, self.worker.service.new_project(name) / PDF))
+            def create():
+                folder = self.worker.service.new_project(name) / PDF
+                self.messages.put(lambda: self.open(folder))  # a janela só se mexe a partir da linha dela
+            self.worker.do(create)
 
     def open_folder(self):
         row = self.selected()
@@ -362,12 +374,13 @@ class Window:
         for sheet, conflict in found[:12]:
             line = self.ttk.Frame(window)
             line.pack(fill="x", pady=3)
-            similar, removed = "layout" in conflict, conflict.get("removed")
-            detail = ("não se sabe qual corresponde a qual; não são atualizados" if similar else
+            similar, removed, broken = "layout" in conflict, conflict.get("removed"), conflict.get("restore")
+            detail = ("pode voltar à última cópia boa; a seguir, sincronize no Affinity" if broken else
+                      "não se sabe qual corresponde a qual; não são atualizados" if similar else
                       "foi apagado no Archicad" if removed else "mudou " + ", ".join(conflict["what"]))
             self.ttk.Label(line, text=f"{sheet}: {conflict['name']}\n{detail}", wraplength=330,
                            justify="left").pack(side="left")
-            choices = (("source", "Usar os do PDF atual"),) if similar else (("source", "Apagar também"),) if removed else (
+            choices = (("source", "Repor a cópia"),) if broken else (("source", "Usar os do PDF atual"),) if similar else (("source", "Apagar também"),) if removed else (
                 ("source", "Usar o do Archicad"), ("local", "Manter o meu"))
             for keep, text in choices:
                 self.ttk.Button(line, text=text, command=lambda k=keep, c=conflict, w=line: (
