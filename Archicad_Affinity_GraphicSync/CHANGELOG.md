@@ -168,3 +168,4 @@ Depois de abrir um projeto na 0.15.0, as versões anteriores já não o consegue
 - O Add-On é atualizado onde estiver, mesmo que tenha sido posto à mão no Gestor de Add-Ons a partir de outra pasta.
 - O Archicad só tem de fechar quando o Add-On muda mesmo, e não em cada versão do programa.
 - **Archicad... > Instalar** também fecha e reabre o Archicad.
+- Botão novo **Projetos...**: mostra todos os projetos, abre a pasta de cada um e permite **apagar um projeto**. A pasta vai para a Reciclagem, e antes o programa diz quantos ficheiros `.af` lá estão. O projeto do Archicad e os PDFs guardados noutras pastas não são tocados.

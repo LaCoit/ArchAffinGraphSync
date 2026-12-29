@@ -1,5 +1,6 @@
 """O serviço da janela: PDFs vigiados, uma pasta de trabalho e estado em palavras."""
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -414,6 +415,71 @@ class ServiceTests(ServiceCase):
             self.assertGreater(json.loads(beat.read_text())["time_ms"], 1_700_000_000_000)
         self.assertFalse(beat.exists())
 
+
+
+class DeleteProjectTests(ServiceCase):
+    def bin(self, folder):
+        folder.rename(self.home / f"reciclagem {folder.name}")
+
+    def test_only_that_project_goes_and_the_archicad_pdf_stays(self):
+        self.export("Cozinha")
+        self.service.add(self.pdf)
+        root, other = self.root, self.service.new_project("Outra")
+        (root / "Ficheiros Affinity" / "Pranchas.af").write_bytes(b"trabalho")
+        self.assertEqual([(p["name"], p["sheets"], p["documents"]) for p in self.service.projects()],
+                         [("Obra Nova", 1, ["Pranchas.af"]), ("Outra", 0, [])])
+        with mock.patch("graphicsync.service.recycle", self.bin):
+            self.service.delete_project(root)
+        self.assertEqual([p["folder"] for p in self.catalogue()], [str(other)])
+        self.assertTrue(self.pdf.exists())
+        self.assertEqual((self.home / "reciclagem Obra Nova" / "Ficheiros Affinity" / "Pranchas.af").read_bytes(), b"trabalho")
+        with Pulse(lambda: list(self.service.roots)):
+            self.service.step()
+        self.assertFalse(root.exists(), "nem o sinal de vida nem uma volta do motor o trazem de volta")
+        self.service.add(self.pdf)  # começar de novo com o mesmo PDF
+        self.assertEqual(self.service.sheets()[0]["state"], "Pronta a colocar no Affinity")
+
+    def test_what_cannot_be_deleted_stays_in_the_list(self):
+        root = self.service.new_project("Obra")
+        with mock.patch("graphicsync.service.recycle", side_effect=GraphicSyncError("recycle", "aberto")), \
+                self.assertRaises(GraphicSyncError):
+            self.service.delete_project(root)
+        self.assertEqual((self.service.roots, root.is_dir()), ([root], True))
+
+    def test_folders_we_did_not_create_are_never_deleted(self):
+        mine = self.home / "Documentos do cliente"
+        (mine / ".staging").mkdir(parents=True)
+        self.service.add(mine)
+        with mock.patch("graphicsync.service.recycle") as recycled:
+            self.service.delete_project(mine)
+            for wrong in (self.service.hub, self.home, self.obra):
+                self.service.roots.append(wrong) if wrong != self.obra else None
+                with self.assertRaises(GraphicSyncError):
+                    self.service.delete_project(wrong)
+        recycled.assert_not_called()
+        self.assertTrue(mine.is_dir())
+        self.assertIn("continua em", self.messages[-1])
+
+    def test_missing_folder_only_leaves_the_list(self):
+        root = self.service.new_project("Obra")
+        shutil.rmtree(root)
+        self.service.delete_project(root)
+        self.assertEqual(self.catalogue(), [])
+
+    @unittest.skipUnless(os.name == "nt", "a Reciclagem do Windows")
+    def test_real_recycle_bin(self):
+        root = self.service.new_project("Casa São João")
+        name = f"Pranchas {os.getpid()}.af"
+        document = root / "Ficheiros Affinity" / name
+        document.write_bytes(b"trabalho")
+        (root / "PDF" / "a.pdf").write_bytes(b"x")
+        with open(document, "rb"), self.assertRaises(GraphicSyncError):  # aberto no Affinity: fica tudo como estava
+            self.service.delete_project(root)
+        self.assertTrue(document.exists() and (root / "PDF" / "a.pdf").exists())
+        self.service.delete_project(root)
+        self.assertFalse(root.exists())
+        found = [p for p in Path(root.anchor, "$Recycle.Bin").glob(f"*/*/Ficheiros Affinity/{name}")]
+        self.assertEqual([p.read_bytes() for p in found], [b"trabalho"])
 
 if __name__ == "__main__":
     unittest.main()

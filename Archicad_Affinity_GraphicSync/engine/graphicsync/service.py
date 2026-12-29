@@ -24,6 +24,7 @@ from . import bundle
 from . import plan as planning
 from .exchange import PASSING, answer_request, import_pdf, layout_card, pending_jobs, run_job, write_layouts
 from .jobs import accept_ambiguous
+from .recycle import recycle
 from .sources import DAMAGED, Sources, layout_guid, refresh, signature
 from .store import Project, discard, read_json, write_json
 
@@ -209,6 +210,37 @@ class Service:
     def forget(self, root, name):
         Sources(root).forget(name)
         self.write_catalogue()
+
+    def projects(self):
+        """[{root, name, found, sheets, documents}] de todos, também os que ainda não têm folhas."""
+        rows = []
+        for root in self.roots:
+            found = root.is_dir()
+            rows.append({"root": root, "name": self.project_name(root), "found": found, "sheets": len(self.layouts.get(root, [])),
+                         "documents": sorted(p.name for p in root.rglob("*.af")) if found else []})
+        return sorted(rows, key=lambda r: r["name"].casefold())
+
+    def delete_project(self, root):
+        """A pasta do projeto vai para a Reciclagem. Se já lá não estiver, sai só da lista."""
+        if root not in self.roots or root == self.hub or root in self.hub.parents:
+            raise GraphicSyncError("path_missing", "Esse projeto já não está na lista.")
+        ours = root.parent == self.hub or root.name == "GraphicSync"  # as que nós criámos; outra qualquer não é para apagar
+        position = self.roots.index(root)
+        self.roots.remove(root)  # antes de mexer na pasta: o sinal de vida não a pode voltar a criar
+        try:
+            if ours and root.is_dir():
+                recycle(root)
+        except Exception:
+            self.roots.insert(position, root)
+            raise
+        for memory in (self.layouts, self.names, self.cache):
+            memory.pop(root, None)
+        for memory in (self.last_seen, self.problems, self.refused, self.retry, self.told):
+            for key in [k for k in memory if root in ((k[0],) if isinstance(k, tuple) else (k, *Path(k).parents))]:
+                del memory[key]
+        self.write_catalogue()
+        self.report(f"Projeto {self.project_name(root)} " + ("apagado. A pasta está na Reciclagem." if ours and not root.exists()
+                                                             else f"retirado da lista. A pasta continua em {root}"))
 
     def _remember(self, root):
         if root.parent == self.hub:

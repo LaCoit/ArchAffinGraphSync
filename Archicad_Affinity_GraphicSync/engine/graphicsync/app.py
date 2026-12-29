@@ -123,6 +123,7 @@ class Window:
         bar.grid(row=1, sticky="ew", pady=(0, 8), **pad)
         self.buttons = {}
         ttk.Button(bar, text="Novo projeto...", command=self.new_project).pack(side="left", padx=(0, 6))
+        ttk.Button(bar, text="Projetos...", command=self.projects).pack(side="left", padx=(0, 6))
         for key, text, command in (("add", "Adicionar PDF...", self.add), ("replace", "Trocar PDF...", self.replace),
                                    ("forget", "Retirar da lista", self.forget),
                                    ("conflicts", "Decidir...", self.conflicts)):
@@ -374,6 +375,66 @@ class Window:
                 message += f" ({type(exc).__name__}: {exc})"
             self.messages.put(lambda: done(message, installed))
         threading.Thread(target=work, daemon=True).start()
+
+    def projects(self):
+        """Todos os projetos, também os que ainda não têm folhas na lista: abrir a pasta e apagar."""
+        window = self.dialog("Projetos")
+        table = self.ttk.Treeview(window, columns=("sheets", "documents", "folder"), selectmode="browse", height=10)
+        for column, text, width in (("#0", "Projeto", 170), ("sheets", "Folhas", 60), ("documents", "Ficheiros .af", 90),
+                                    ("folder", "Pasta", 360)):
+            table.heading(column, text=text, anchor="w")
+            table.column(column, width=width, stretch=column == "folder")
+        table.pack(fill="both", expand=True)
+        row = self.ttk.Frame(window)
+        row.pack(fill="x", pady=(14, 0))
+        rows = {}
+
+        def show(found):
+            if not window.winfo_exists():
+                return
+            table.delete(*table.get_children())
+            rows.clear()
+            for project in found:
+                rows[table.insert("", "end", text=project["name"], values=(
+                    project["sheets"], len(project["documents"]) or "", project["root"] if project["found"] else "(não encontrada)",
+                ))] = project
+            choose()
+
+        def ask():
+            found = self.worker.service.projects()
+            self.messages.put(lambda: show(found))
+
+        def chosen():
+            return rows.get(next(iter(table.selection()), None))
+
+        def choose(_=None):
+            for button in (folder, delete):
+                button.state(["!disabled" if chosen() else "disabled"])
+
+        def remove():
+            if self.delete_project(chosen(), window):
+                self.worker.do(ask)
+        folder = self.ttk.Button(row, text="Abrir pasta", command=lambda: chosen()["found"] and self.open(chosen()["root"]))
+        folder.pack(side="left", padx=(0, 6))
+        delete = self.ttk.Button(row, text="Apagar projeto...", command=remove)
+        delete.pack(side="left")
+        self.ttk.Button(row, text="Fechar", command=window.destroy).pack(side="right")
+        table.bind("<<TreeviewSelect>>", choose)
+        choose()
+        self.worker.do(ask)
+
+    def delete_project(self, project, window):
+        from tkinter import messagebox
+        names = project["documents"]
+        inside = ("Não tem ficheiros .af." if not names else f"Lá dentro há {len(names)} ficheiro(s) do Affinity:\n    "
+                  + "\n    ".join(names[:8]) + ("\n    ..." if len(names) > 8 else ""))
+        text = (f"A pasta vai inteira para a Reciclagem, com os PDFs e tudo o que lá guardou:\n{project['root']}\n\n{inside}\n\n"
+                "O projeto do Archicad não é apagado." if project["found"] else "A pasta já não existe. O projeto sai só da lista.")
+        if not messagebox.askokcancel("Apagar projeto", f"Apagar o projeto \"{project['name']}\"?\n\n{text}", icon="warning",
+                                      default="cancel", parent=window):
+            return False
+        self.worker.do(self.worker.service.delete_project, project["root"])
+        return True
 
     def new_project(self):
         from tkinter import simpledialog

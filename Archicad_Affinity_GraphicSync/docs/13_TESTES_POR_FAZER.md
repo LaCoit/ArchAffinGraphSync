@@ -25,5 +25,7 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29
 | 19 | Colocar uma folha num documento novo em CMYK | as cores aparecem normais no ecrã e as imagens (logótipo) veem-se | |
 | 20 | Num documento CMYK já com folhas: **Acertar para impressão** | os pretos e as imagens ficam certos; o que foi pintado à mão não muda | |
 | 21 | Exportar em PDF/X-4 e imprimir uma prova | linhas finas e texto nítidos | |
+| 22 | No Archicad, com alterações por guardar: **Graphic Sync > Procurar atualizações...** | se o Add-On mudou, pergunta se quer guardar, fecha e reabre no mesmo projeto | |
+| 23 | **Projetos... > Apagar projeto...** num projeto de teste | a pasta aparece na Reciclagem e os outros projetos ficam | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.

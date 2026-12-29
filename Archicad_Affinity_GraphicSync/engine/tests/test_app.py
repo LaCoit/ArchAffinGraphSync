@@ -70,6 +70,16 @@ class WindowTests(unittest.TestCase):
             self.assertTrue(wait(lambda: "Add-On do Archicad instalado" in log()), log())
         self.assertEqual((steps, window.updating, window.old_addons), (["fechar", "trocar", "abrir"], False, []))
         window.help()
+        window.projects()
+        with mock.patch("graphicsync.service.recycle", lambda folder: folder.rename(home / "reciclagem")):
+            project = window.worker.service.projects()[0]
+            with mock.patch("tkinter.messagebox.askokcancel", return_value=False):
+                self.assertFalse(window.delete_project(project, window.root))
+            self.assertTrue(project["root"].is_dir())
+            with mock.patch("tkinter.messagebox.askokcancel", return_value=True) as asked:
+                self.assertTrue(window.delete_project(project, window.root))
+            self.assertIn(str(project["root"]), asked.call_args[0][1])
+            self.assertTrue(wait(lambda: not window.rows and "Reciclagem" in log()), log())
         window.conflicts()
         window.root.update()
         window.close()

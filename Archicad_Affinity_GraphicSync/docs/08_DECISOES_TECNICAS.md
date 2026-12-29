@@ -104,3 +104,6 @@ O grupo tem a marca `graphicsync.view`. Um grupo desfeito não se refaz, e um no
 O Add-On (carregado no arranque, `APIAddon_Preload`) escreve em `<utilizador>/GraphicSync/.archicad/<pid>.json` onde está o Archicad, o próprio Add-On e o `.pln` aberto. Com isso reabre-se o projeto certo e troca-se o Add-On onde ele estiver. Para trocar noutra pasta com permissão de administrador, o programa só aceita um ficheiro que já exista e se chame `GraphicSync.apx`.
 
 Cada compilação dá um ficheiro diferente, mesmo com o mesmo código. Por isso o `.apx` traz a marca `GraphicSync-AddOn-<hash das fontes>`, e é ela que se compara.
+
+## ADR-034 — Apagar um projeto é pô-lo na Reciclagem
+**Estado:** aceite, pedido pelo utilizador em 29-12-2026. A pasta do projeto também guarda os `.af`, que são trabalho do utilizador: por isso vai para a Reciclagem inteira, ou não vai nada (um ficheiro aberto impede tudo). Só se apagam pastas criadas pelo Graphic Sync, isto é, dentro de `<utilizador>/GraphicSync` ou com o nome `GraphicSync`; outra que tenha sido adicionada sai só da lista.
