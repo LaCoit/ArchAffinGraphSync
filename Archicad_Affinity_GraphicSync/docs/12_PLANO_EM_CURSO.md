@@ -32,8 +32,13 @@ Provado no Archicad 30 em Wine com o Add-On desta versão (28-12-2026): a moldur
 
 Uma segunda revisão, por outro agente, encontrou um erro introduzido pela primeira (vista nova numa folha já colocada) e falhas na reparação de projetos: corrigidos, com testes no Affinity real e no motor.
 
-## Segunda verificação (28-12-2026, interrompida pelo limite de utilização)
+## Segunda verificação (28-12-2026, 0.15.1)
 Pedida pelo utilizador antes de começar o Photoshop.
-- Feito: `affinity/tests/fuzz_in_affinity.py`, sementes 1 e 2: 36 voltas no Affinity real sem problemas.
-- Falta: sementes 3 a 10 (40 s cada); colocar e atualizar folhas reais do Archicad com a versão publicada; repetir a leitura independente do `graphicsync.js` e do seu encontro com o motor (o agente foi parado sem relatório).
-- Depois: plano do Photoshop. Começa por um ensaio pequeno; é preciso saber a versão do Photoshop do utilizador e se quer uma camada por cada camada do Archicad ou poucos grupos.
+- Corrigido e provado no Affinity real: folha movida com Ctrl+A, palavra com formatação própria, dpi mudado depois de colocar, Fundo quando a folha muda de formato, avisos que se repetiam.
+- As sequências ao acaso (`affinity/tests/fuzz_in_affinity.py`) seguem agora o mesmo caminho do programa (`confirm_plan(late=True)` antes de planear).
+- Por verificar: documentos CMYK, pranchetas (artboards) e imagens rodadas ou escaladas pelo utilizador.
+
+## Photoshop (por começar)
+- O motor e o Add-On servem como estão; falta um plugin UXP (`.ccx`, instalável fora do Marketplace) e a escolha do destino por projeto.
+- Limite do Photoshop: cerca de 8000 camadas por documento, e há folhas com 34 000 objetos. Por isso, uma camada por vista e não por objeto.
+- Falta saber: a versão do Photoshop do utilizador. Começa por um ensaio pequeno.

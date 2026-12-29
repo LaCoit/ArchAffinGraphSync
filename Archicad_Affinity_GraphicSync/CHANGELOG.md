@@ -145,7 +145,7 @@ Revisão completa do programa, sem funções novas.
 
 Depois de abrir um projeto na 0.15.0, as versões anteriores já não o conseguem ler.
 
-## Por publicar
+## 0.15.1 — 28-12-2026
 - Mover a folha inteira com Ctrl+A já não conta como alteração de cada objeto: o que é novo no Archicad aparece junto do resto, e o que lá é apagado sai sem perguntar.
 - Uma palavra com outra cor ou tamanho já não se perde quando no Archicad muda só a cor ou a letra do texto: decide em **Decidir...** Expoentes e sublinhados também contam.
 - Depois de mudar o dpi do documento, o que é novo no Archicad continua a aparecer no tamanho certo.

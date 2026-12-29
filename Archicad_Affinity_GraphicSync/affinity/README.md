@@ -70,6 +70,7 @@ Os conflitos decidem-se no botão **Decidir...** da janela do Graphic Sync.
 - Se o tipo de letra não estiver instalado, é usada a Arial e aparece um aviso.
 - Se a Área de Trabalho do Windows estiver noutro disco (`D:\Desktop`), o script não encontra a pasta `GraphicSync`.
 - Uma planta A3 real (10 393 objetos) demorou 1 min 45 s a colocar, em Wine.
+- A maior folha experimentada (16 713 objetos) demorou 4 min 30 s a colocar, em Wine, e outro tanto a atualizar. O script é a parte menor: quase todo o tempo é o Affinity a digerir o documento, e convém esperar sem clicar.
 
 ## Gerar o `GraphicSync.afscript`
 
