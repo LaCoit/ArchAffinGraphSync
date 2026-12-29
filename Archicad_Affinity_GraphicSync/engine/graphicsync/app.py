@@ -11,7 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import GraphicSyncError, __version__, bundle, update
+from . import GraphicSyncError, __version__, archicad, bundle, update
 from .service import PDF, Pulse, Service, default_hub
 from .store import discard, read_json, write_json
 
@@ -160,25 +160,32 @@ class Window:
         self.log.grid(row=4, sticky="nsew", pady=(0, 14), **pad)
 
         self.messages, self.rows, self.shown = queue.Queue(), {}, None
-        self.restarting = False
+        self.restarting, self.old_addons, self.updating = False, [], False
         if getattr(sys, "frozen", False):
             root.after(8000, update.clean)
             root.after(3000, self.look_for_update)
-            if bundle.outdated_addon():
-                self.messages.put("O Add-On instalado no Archicad é de outra versão: feche o Archicad e use Archicad... > Instalar.")
+            self.old_addons = bundle.outdated_addons(hub)
         self.worker = Worker(Service(hub, self.messages.put), self.messages)
         self.worker.start()
-        for path in paths:
-            self.worker.do(self.worker.service.add, path)
+        self.receive(paths)
+        paths = [p for p in paths if not p.startswith("--")]
         if not self.worker.service.roots and not paths:
             self.root.after(400, self.help)
 
     # --- atualização -----------------------------------------------------------------
 
+    def receive(self, arguments):
+        for argument in arguments:
+            if argument == update.SEARCH:
+                self.root.after(300, self.search)
+            elif argument == update.ALL:
+                self.root.after(300, self.update_addon)
+            elif not argument.startswith("--"):
+                self.worker.do(self.worker.service.add, argument)
+
     def refresh(self, only_one):
         for paths in only_one.receive():
-            for path in paths:
-                self.worker.do(self.worker.service.add, path)
+            self.receive(paths)
             self.root.deiconify()
             self.root.lift()
         while not self.messages.empty():
@@ -188,12 +195,15 @@ class Window:
         view = [(str(r["root"]), r["name"], r["state"], str(r["pdf"])) for r in sheets]
         if view != self.shown:
             self.show(sheets, view)
-        if self.newer and not self.update_button.winfo_ismapped():
-            self.update_button.configure(text=f"Atualizar para a versão {self.newer['version']}...")
+        if (self.newer or self.old_addons) and not self.updating:
+            self.update_button.configure(text=f"Atualizar tudo para a versão {self.newer['version']}..." if self.newer
+                                         else "Atualizar o Add-On do Archicad...")
             self.update_button.grid(row=0, sticky="e", pady=(14, 8), padx=14)
+        else:
+            self.update_button.grid_remove()
         if self.restarting:
             self.close()
-            update.restart(sys.executable)
+            update.restart(sys.executable, update.ALL)
             return
         slow = self.slow()
         if not self.worker.is_alive():
@@ -257,13 +267,50 @@ class Window:
         threading.Thread(target=look, daemon=True).start()
         self.root.after(24 * 3600 * 1000, self.look_for_update)
 
+    def search(self):
+        """Pedido do menu do Archicad: ver já se há versão nova e dizer o que se encontrou."""
+        from tkinter import messagebox
+        self.root.attributes("-topmost", True)  # o Windows não deixa passar à frente do Archicad de outra maneira
+        self.root.after(500, lambda: self.root.attributes("-topmost", False))
+        if self.updating:
+            return
+        self.write("A procurar atualizações...")
+
+        def show(problem=None):
+            self.old_addons = bundle.outdated_addons(self.hub)
+            if self.newer or self.old_addons:
+                self.update()
+            elif problem:
+                messagebox.showwarning("Graphic Sync", problem, parent=self.root)
+            else:
+                messagebox.showinfo("Graphic Sync", f"Está tudo atualizado: programa, script do Affinity e Add-On (versão {__version__}).",
+                                    parent=self.root)
+
+        def look():
+            try:
+                self.newer = update.check(quiet=False)
+                self.messages.put(show)
+            except GraphicSyncError as exc:
+                problem = exc.message
+                self.messages.put(lambda: show(problem))
+        threading.Thread(target=look, daemon=True).start()
+
     def update(self):
+        """Um só botão: programa e script primeiro; o Add-On a seguir, já com o programa novo (update_addon)."""
         from tkinter import messagebox
         found = self.newer
-        if not messagebox.askokcancel("Graphic Sync", f"Descarregar e instalar a versão {found['version']}?\n\n"
-                                      f"{found['notes'][:900]}\n\nO programa fecha e volta a abrir.", parent=self.root):
+        if self.updating:
             return
-        self.update_button.state(["disabled"])
+        closing = "O Archicad fecha (pergunta primeiro se quer guardar) e volta a abrir no mesmo projeto. O Windows pode pedir permissão."
+        if not found:
+            if messagebox.askokcancel("Graphic Sync", f"Atualizar o Add-On do Archicad?\n\n{closing}", parent=self.root):
+                self.update_addon()
+            return
+        if not messagebox.askokcancel("Graphic Sync", f"Atualizar o Graphic Sync para a versão {found['version']}?\n\n"
+                                      f"{found['notes'][:900]}\n\nO programa fecha e volta a abrir, e o script do Affinity vai junto. "
+                                      f"Se o Add-On também mudou: {closing[0].lower()}{closing[1:]}", parent=self.root):
+            return
+        self.updating = True
         self.write(f"A descarregar a versão {found['version']}...")
 
         def work():
@@ -271,8 +318,57 @@ class Window:
                 update.swap(update.download(found, sys.executable), sys.executable)
                 self.restarting = True
             except Exception as exc:
+                self.updating = False
                 self.messages.put(getattr(exc, "message", None) or f"Erro inesperado ({type(exc).__name__}): {exc}")
-                self.messages.put(lambda: self.update_button.state(["!disabled"]))
+        threading.Thread(target=work, daemon=True).start()
+
+    def update_addon(self, targets=(), first=False):
+        """Fecha o Archicad, troca o Add-On e reabre-o. Já foi autorizado pelo utilizador. `first`: instala, mesmo sem haver outro."""
+        targets = targets or bundle.outdated_addons(self.hub)
+        if self.updating or not (targets or first):
+            self.old_addons = targets
+            return
+        from tkinter import messagebox
+        self.updating = True
+        self.write("A atualizar o Add-On do Archicad...")
+        window = self.dialog("Atualizar o Add-On do Archicad")
+        text = self.tk.StringVar(value="À espera que o Archicad feche.\n\nSe ele perguntar, escolha se quer guardar o projeto. "
+                                       "Se tiver uma janela aberta no Archicad, feche-a.")
+        self.ttk.Label(window, textvariable=text, wraplength=460, justify="left").pack(anchor="w")
+        stop = threading.Event()
+        button = self.ttk.Button(window, text="Cancelar", command=stop.set)
+        button.pack(anchor="e", pady=(14, 0))
+        window.protocol("WM_DELETE_WINDOW", stop.set)
+
+        def installing():
+            text.set("A instalar o Add-On. Aceite a permissão do Windows, se ele a pedir.")
+            button.state(["disabled"])
+
+        def done(message, installed):
+            self.updating, self.old_addons = False, bundle.outdated_addons(self.hub)
+            window.destroy()
+            self.write(message)
+            if not installed:
+                messagebox.showwarning("Graphic Sync", message, parent=self.root)
+
+        def work():
+            installed = False
+            message = "O Add-On não foi instalado. Pode tentar outra vez."
+            try:
+                apps = archicad.running(self.hub)
+                try:
+                    if archicad.close(apps, stop.is_set):
+                        self.messages.put(installing)
+                        installed = bundle.install_addon_asking(targets)
+                        if installed:
+                            message = "Add-On do Archicad instalado. O menu chama-se Graphic Sync."
+                except Exception as exc:
+                    message = getattr(exc, "message", None) or f"Erro inesperado ({type(exc).__name__}): {exc}"
+                if archicad.reopen(apps):  # também o que fechou antes de se cancelar
+                    message += " Não consegui reabrir o Archicad: abra-o como costuma."
+            except Exception as exc:
+                message += f" ({type(exc).__name__}: {exc})"
+            self.messages.put(lambda: done(message, installed))
         threading.Thread(target=work, daemon=True).start()
 
     def new_project(self):
@@ -339,25 +435,18 @@ class Window:
             self.write(str(path))
 
     def archicad(self):
-        from tkinter import messagebox
         window = self.dialog("Add-On do Archicad 30 (opcional)")
         self.ttk.Label(window, wraplength=520, justify="left", text="Com o Add-On, publica os Layouts a partir do Archicad "
-                       "e eles aparecem aqui sozinhos. Sem ele, exporte o PDF como sempre.\n\nFeche o Archicad antes de "
-                       "instalar. O Windows vai pedir permissão de administrador.\n\nSe já o tinha adicionado no Gestor de "
+                       "e eles aparecem aqui sozinhos. Sem ele, exporte o PDF como sempre.\n\nSe o Archicad estiver "
+                       "aberto, fecha (pergunta primeiro se quer guardar) e volta a abrir. O Windows vai pedir permissão de "
+                       "administrador.\n\nSe já o tinha adicionado no Gestor de "
                        "Add-Ons a partir de outra pasta, retire esse primeiro.").pack(anchor="w")
         row = self.ttk.Frame(window)
         row.pack(fill="x", pady=(14, 0))
 
         def install():
-            if bundle.asset(bundle.ADDON) is None:
-                messagebox.showwarning("Graphic Sync", "Esta cópia do programa não traz o Add-On.", parent=window)
-            elif bundle.install_addon_as_administrator():
-                messagebox.showinfo("Graphic Sync", "Add-On instalado. Abra o Archicad: o menu chama-se Graphic Sync.",
-                                    parent=window)
-            else:
-                messagebox.showwarning("Graphic Sync", "O Add-On não foi instalado. Confirme que o Archicad 30 está "
-                                       "fechado e que aceitou a permissão.\n\nEm alternativa, use Guardar o ficheiro e "
-                                       "adicione-o no Gestor de Add-Ons do Archicad.", parent=window)
+            window.destroy()
+            self.update_addon(bundle.installed_addons(self.hub), first=True)
 
         def save():
             if bundle.deliver(bundle.ADDON, self.hub):
@@ -391,6 +480,9 @@ class Window:
 
     def close(self):
         """Acaba o que estiver a ser escrito antes de sair."""
+        if self.updating and not self.restarting:  # deixava o Archicad fechado
+            self.root.bell()
+            return
         self.root.withdraw()
         self.worker.stopped.set()
         self.worker.join(timeout=60)
@@ -399,9 +491,9 @@ class Window:
 
 def main(arguments=None):
     paths = sys.argv[1:] if arguments is None else arguments
-    if paths == [bundle.INSTALL]:
+    if paths[:1] == [bundle.INSTALL]:
         try:
-            bundle.install_addon()
+            bundle.install_addon(paths[1:])
         except GraphicSyncError:
             sys.exit(1)  # a janela que pediu confirma pelo ficheiro e explica
         return
@@ -418,8 +510,8 @@ def main(arguments=None):
             update.restart(sys.executable)
         return
     only_one = OnlyOne(hub)
-    if paths == [update.AFTER]:  # a versão anterior está a fechar
-        paths, limit = [], time.monotonic() + 90
+    if paths[:1] == [update.AFTER]:  # a versão anterior está a fechar
+        paths, limit = paths[1:], time.monotonic() + 90
         while not only_one.first and time.monotonic() < limit:
             only_one.file.close()
             time.sleep(0.5)

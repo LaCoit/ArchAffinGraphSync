@@ -86,6 +86,37 @@ jobs:
           $addons = New-Item -ItemType Directory -Force "$env:ProgramFiles\Graphisoft\Archicad 30\Add-Ons"
           Start-Process dist/GraphicSync.exe -ArgumentList '--instalar-addon' -Wait
           if ((Get-FileHash "$addons\Local\GraphicSync.apx").Hash -ne (Get-FileHash extra/GraphicSync.apx).Hash) { throw 'o Add-On não foi instalado' }
+      - name: Fechar o Archicad, trocar o Add-On e reabrir o projeto
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Um Archicad fingido: uma janela que fecha a pedido e escreve num ficheiro o que lhe mandaram abrir.
+          $pasta = "$env:ProgramFiles\Graphisoft\Archicad 30"
+          Set-Content fingido.cs @'
+          using System; using System.IO; using System.Windows.Forms;
+          static class P { [STAThread] static void Main(string[] a) {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "fingido.txt"), "abriu " + string.Join("|", a) + "\r\n");
+            var f = new Form { Text = "Casa - Archicad 30" };
+            f.FormClosed += (s, e) => File.AppendAllText(Path.Combine(Path.GetTempPath(), "fingido.txt"), "fechou\r\n");
+            Application.Run(f); } }
+          '@
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$pasta\Archicad.exe" /r:System.Windows.Forms.dll fingido.cs
+          if ($LASTEXITCODE) { exit 1 }
+          $registo = "$([IO.Path]::GetTempPath())fingido.txt"
+          $projeto = "$env:RUNNER_TEMP\Obra com espaços\Casa São João.pln"
+          Set-Content $projeto 'x'
+          $apx = "$pasta\Add-Ons\Local\GraphicSync.apx"
+          Set-Content $apx 'versao velha'
+          $ac = Start-Process "$pasta\Archicad.exe" -PassThru
+          Start-Sleep 3
+          $estado = New-Item -ItemType Directory -Force "$env:USERPROFILE\GraphicSync\.archicad"
+          [IO.File]::WriteAllText("$estado\$($ac.Id).json", (@{ program = "$pasta\Archicad.exe"; addon = $apx; project = $projeto } | ConvertTo-Json))
+          Start-Process dist/GraphicSync.exe -ArgumentList '--tudo'
+          foreach ($i in 1..40) { Start-Sleep 1; if ((Get-Content $registo).Count -ge 3) { break } }
+          Get-Content $registo
+          if ((Get-Content $registo) -join ',' -ne "abriu ,fechou,abriu $projeto") { throw 'o Archicad não fechou e reabriu no projeto' }
+          if ((Get-FileHash $apx).Hash -ne (Get-FileHash extra/GraphicSync.apx).Hash) { throw 'o Add-On não foi trocado' }
+          if (Test-Path "$apx.tmp") { throw 'ficou um ficheiro temporário' }
+          Stop-Process -Name GraphicSync, Archicad -Force
       - name: Atualizar-se sozinho
         run: |
           $ErrorActionPreference = 'Stop'

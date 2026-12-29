@@ -17,7 +17,8 @@ from . import GraphicSyncError, __version__
 from .store import discard, replace
 
 REPOSITORY = "LaCoit/ArchAffinGraphSync"
-AFTER, NOW = "--depois", "--atualizar"
+# NOW troca o programa sem perguntar (testes); SEARCH é o que o Add-On pede; ALL continua com o Add-On depois da troca.
+AFTER, NOW, SEARCH, ALL = "--depois", "--atualizar", "--procurar", "--tudo"
 
 
 def _number(version):
@@ -30,8 +31,8 @@ def _open(url):
     return urllib.request.urlopen(request, timeout=20)
 
 
-def check(current=__version__):
-    """{version, url, sha256, notes} se houver versão mais recente; None se não houver ou não se conseguir saber."""
+def check(current=__version__, quiet=True):
+    """{version, url, sha256, notes} se houver versão mais recente; None se não houver ou, com `quiet`, se não se conseguir saber."""
     test = os.environ.get("GRAPHICSYNC_RELEASES")  # só para os testes automáticos
     try:
         with _open(test or f"https://api.github.com/repos/{REPOSITORY}/releases/latest") as reply:
@@ -40,8 +41,10 @@ def check(current=__version__):
         digest = re.fullmatch(r"sha256:([0-9a-f]{64})", asset.get("digest") or "")
         url = asset["browser_download_url"]
         newer = _number(release["tag_name"]) > _number(current)
-    except (OSError, HTTPException, ValueError, KeyError, StopIteration, TypeError):
-        return None
+    except (OSError, HTTPException, ValueError, KeyError, StopIteration, TypeError) as exc:
+        if quiet:
+            return None
+        raise GraphicSyncError("update", "Não foi possível perguntar ao GitHub se há versão nova. Veja a ligação à internet.") from exc
     if not newer or not digest or not (test or url.startswith(f"https://github.com/{REPOSITORY}/releases/download/")):
         return None
     return {"version": release["tag_name"].lstrip("v"), "url": url, "sha256": digest[1],
@@ -83,9 +86,9 @@ def swap(new, program):
         raise GraphicSyncError("update", f"Não foi possível trocar o programa ({exc}). A versão atual continua a funcionar.") from exc
 
 
-def restart(program):
+def restart(program, *arguments):
     environment = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
-    subprocess.Popen([str(program), AFTER], env=environment, close_fds=True)
+    subprocess.Popen([str(program), AFTER, *arguments], env=environment, close_fds=True)
 
 
 def clean(program=None):

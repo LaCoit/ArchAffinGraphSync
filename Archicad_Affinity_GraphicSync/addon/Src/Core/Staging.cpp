@@ -339,6 +339,28 @@ void WriteChoice (const fs::path& projectDirectory, const Choice& choice)
 }
 
 
+void AnnounceSearch (const fs::path& userDirectory)
+{
+	if (!userDirectory.is_absolute ())
+		throw std::runtime_error ("A pasta do utilizador não é conhecida.");
+	const fs::path inbox = userDirectory / "GraphicSync" / ".abrir";
+	fs::create_directories (inbox);
+	WriteFileAtomically (inbox / "procurar.json", "{\"paths\": [\"--procurar\"]}\n");
+}
+
+
+void WriteArchicadState (const fs::path& userDirectory, unsigned long pid, const fs::path& program, const fs::path& addon, const fs::path& project)
+{
+	if (!userDirectory.is_absolute ())
+		throw std::runtime_error ("A pasta do utilizador não é conhecida.");
+	const fs::path folder = userDirectory / "GraphicSync" / ".archicad";
+	fs::create_directories (folder);
+	WriteFileAtomically (folder / (std::to_string (pid) + ".json"),
+						 "{\"program\": \"" + EscapeJson (PathToUtf8 (program)) + "\", \"addon\": \"" + EscapeJson (PathToUtf8 (addon))
+						 + "\", \"project\": \"" + EscapeJson (PathToUtf8 (project)) + "\"}\n");
+}
+
+
 fs::path ReadProgramPath (const fs::path& userDirectory)
 {
 	std::ifstream stream (userDirectory / "GraphicSync" / "programa.txt", std::ios::binary);

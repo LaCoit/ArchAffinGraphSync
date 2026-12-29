@@ -77,6 +77,11 @@ class UpdateTests(unittest.TestCase):
                 mock.patch.object(update, "_open", lambda _: open(self.home / "latest.json", "rb")):
             self.assertIsNone(update.check("1.0.0"))
 
+    def test_asked_by_the_user_no_network_is_told(self):
+        self.server.shutdown()
+        with mock.patch.dict("os.environ", {"GRAPHICSYNC_RELEASES": "http://127.0.0.1:9/nada"}), self.assertRaises(GraphicSyncError):
+            update.check("1.0.0", quiet=False)
+
     def test_no_network_is_not_an_error(self):
         (self.home / "latest.json").unlink()
         self.assertIsNone(update.check("1.0.0"))

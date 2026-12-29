@@ -25,6 +25,11 @@
 /* [  1] */		"Como usar... ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
 }
 
+'STR#' ID_ADDON_MENU_UPDATE "Menu: atualizar" {
+/* [   ] */		"Graphic Sync"
+/* [  1] */		"Procurar atualizações... ^E3 ^ES ^EE ^EI ^ED ^EL ^EW ^ET"
+}
+
 'GDLG' ID_PUBLISH_DIALOG Modal 0 0 460 420 "Graphic Sync" {
 /* [  1] */ Button			340  384  110   24	LargePlain  "Enviar"
 /* [  2] */ Button			220  384  110   24	LargePlain  "Cancelar"

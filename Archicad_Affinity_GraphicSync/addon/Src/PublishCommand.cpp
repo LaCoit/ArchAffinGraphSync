@@ -26,6 +26,11 @@ namespace GraphicSync {
 namespace {
 
 const char ArchicadVersion[] = "30";
+#ifndef GS_ADDON_STAMP
+#define GS_ADDON_STAMP "sem-marca"
+#endif
+// O código de que este Add-On foi compilado. O programa procura isto no .apx para saber se é o dele.
+const char AddOnStamp[] = "GraphicSync-AddOn-" GS_ADDON_STAMP;
 const char ReportFileName[] = "addon-ultima-execucao.txt";
 
 // Utilizador desistiu: termina sem mostrar erro.
@@ -542,6 +547,7 @@ void PublishAll (const fs::path& plnFile, const ProjectPlace& place, Report& rep
 {
 	const fs::path& projectDirectory = place.directory;
 	report.Add ("projeto: " + PathToUtf8 (plnFile));
+	report.Add (AddOnStamp);
 
 	const std::vector<API_NavigatorSet> sets = GetPublisherSets ();
 	const std::vector<std::string> knownLayouts = GetAllLayoutGuids ();
@@ -781,6 +787,51 @@ void ShowHelp ()
 				 "4. No Affinity, execute o script Graphic Sync.\n\n"
 				 "Instruções: https://github.com/LaCoit/ArchAffinGraphSync")
 				 + (IsDemo () ? "\n\nO Archicad está em modo DEMO: identifica os Layouts, mas não deixa gravar PDFs." : ""));
+}
+
+
+void SearchUpdates ()
+{
+	std::string error;
+	try {
+		const fs::path user = UserDirectory ();
+		RememberArchicad (true);
+		AnnounceSearch (user);
+		if (!StartProgram (user))
+			error = "Não encontrei o programa Graphic Sync. Abra o GraphicSync.exe uma vez e tente de novo.";
+	} catch (const std::exception& e) {
+		error = ErrorMessage (e);
+	} catch (...) {
+		error = "Erro desconhecido.";
+	}
+	if (!error.empty ())
+		ShowMessage (DG_ERROR, "Não foi possível procurar atualizações", error);
+}
+
+
+void RememberArchicad (bool projectIsOpen) noexcept
+{
+	try {
+		fs::path project;
+		if (projectIsOpen) {
+			try {
+				project = GetSavedProjectFile ();
+			} catch (...) {
+				// sem projeto, por guardar ou Teamwork: reabre-se só o Archicad
+			}
+		}
+		const auto pathOf = [] (HMODULE module) {
+			std::wstring path (32768, L'\0');
+			path.resize (GetModuleFileNameW (module, path.data (), static_cast<DWORD> (path.size ())));
+			return fs::path (path);
+		};
+		HMODULE own = nullptr;
+		GetModuleHandleExW (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+							reinterpret_cast<LPCWSTR> (&AddOnStamp), &own);
+		WriteArchicadState (UserDirectory (), GetCurrentProcessId (), pathOf (nullptr), own != nullptr ? pathOf (own) : fs::path (), project);
+	} catch (...) {
+		// só serve para as atualizações: não pode incomodar quem está a trabalhar
+	}
 }
 
 }

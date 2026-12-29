@@ -23,6 +23,11 @@ project (${addOnName}-${AC_VERSION})
 
 GenerateAddOnProject (CMakeTarget ${AC_VERSION} "${AC_API_DEVKIT_DIR}" Src . ${AC_ADDON_LANGUAGE} ${addOnDefaultLanguage} "")
 
+# Identifica o código compilado (hash do git); sem ele, o programa compara o ficheiro inteiro.
+if (GS_ADDON_STAMP MATCHES "^[0-9a-f]+$")
+	target_compile_definitions (CMakeTarget PRIVATE "GS_ADDON_STAMP=\"${GS_ADDON_STAMP}\"")
+endif ()
+
 # Os textos em português estão em UTF-8 no código.
 if (MSVC)
 	target_compile_options (CMakeTarget PRIVATE /utf-8)

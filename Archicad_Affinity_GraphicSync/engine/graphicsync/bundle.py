@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import GraphicSyncError
+from . import GraphicSyncError, archicad
 from .store import discard, replace
 
 ADDON, SCRIPT, CODE, GUIDE = "GraphicSync.apx", "GraphicSync.afscript", "graphicsync.js", "COMECAR-AQUI.html"
@@ -44,35 +44,69 @@ def archicad_folders(programs=None):
     return sorted(p / "Local" for p in programs.glob("G*/A*30*/Add-Ons") if p.is_dir())
 
 
-def install_addon(folders=None):
-    """Corre com permissão de administrador. Devolve onde ficou."""
+def stamp(data):
+    """O código de que o Add-On foi compilado. Compilar outra vez o mesmo dá um ficheiro diferente com a mesma marca."""
+    found = re.search(rb"GraphicSync-AddOn-([0-9a-f]{40})", data)
+    return found and found[1]
+
+
+def is_current(path):
+    data, own = Path(path).read_bytes(), asset(ADDON).read_bytes()
+    return data == own or stamp(own) is not None and stamp(data) == stamp(own)
+
+
+def installed_addons(hub=None, folders=None):
+    """Onde há um Add-On: nas pastas do Archicad e onde ele disse que estava, se foi posto à mão no Gestor de Add-Ons."""
+    places = [f / ADDON for f in (archicad_folders() if folders is None else folders)]
+    places += [Path(row["addon"]) for row in archicad.states(hub).values()] if hub else []
+    return [p for p in dict.fromkeys(places) if is_addon(p)]
+
+
+def is_addon(path):
+    return path.is_absolute() and path.name.lower() == ADDON.lower() and path.is_file()
+
+
+def outdated_addons(hub=None):
+    """Os Add-Ons instalados que são de outra versão."""
+    return [p for p in installed_addons(hub) if not is_current(p)] if asset(ADDON) else []
+
+
+def install_addon(targets=()):
+    """Troca os que estão em `targets` ou, sem eles, instala nas pastas do Archicad 30. Devolve onde ficou."""
     source = asset(ADDON)
-    folders = archicad_folders() if folders is None else folders
-    if source is None or not folders:
+    if source is None:
+        raise GraphicSyncError("addon", "Esta cópia do programa não traz o Add-On.")
+    if any(not is_addon(Path(t)) for t in targets):  # pode correr como administrador: não escreve mais nada
+        raise GraphicSyncError("addon", "O Add-On instalado já não está onde estava.")
+    places = [Path(t) for t in targets] or [f / ADDON for f in archicad_folders()]
+    if not places:
         raise GraphicSyncError("addon", "Não encontrei o Archicad 30 na pasta habitual. Guarde o Add-On e adicione-o no "
-                               "Gestor de Add-Ons do Archicad." if source else "Esta cópia do programa não traz o Add-On.")
+                               "Gestor de Add-Ons do Archicad.")
     try:
-        for folder in folders:
-            folder.mkdir(exist_ok=True)
-            shutil.copyfile(source, folder / ADDON)
+        for place in places:
+            place.parent.mkdir(exist_ok=True)
+            temporary = place.with_name(ADDON + ".tmp")
+            try:
+                shutil.copyfile(source, temporary)
+                replace(temporary, place)
+            finally:
+                discard(temporary)
     except OSError as exc:
         raise GraphicSyncError("addon", "Não consegui copiar o Add-On. Feche o Archicad e tente de novo.") from exc
-    return folders
+    return places
 
 
-def install_addon_as_administrator():
-    """Pede a permissão ao Windows e espera. Verdadeiro se o Add-On ficou igual ao do programa."""
-    program = re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", sys.executable)  # o PowerShell trata-as todas como plicas
-    target = f"Start-Process -FilePath '{program}' -ArgumentList '{INSTALL}' -Verb RunAs -Wait"
-    subprocess.run(["powershell", "-NoProfile", "-Command", target], check=False,
-                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    data = asset(ADDON).read_bytes()
-    folders = archicad_folders()
-    return bool(folders) and all((f / ADDON).is_file() and (f / ADDON).read_bytes() == data for f in folders)
-
-
-def outdated_addon():
-    """Verdadeiro se o Archicad tiver um Add-On diferente do que vem neste programa."""
-    source = asset(ADDON)
-    return source is not None and any((f / ADDON).is_file() and (f / ADDON).read_bytes() != source.read_bytes()
-                                      for f in archicad_folders())
+def install_addon_asking(targets=()):
+    """Como install_addon, mas pede a permissão ao Windows se for precisa. Verdadeiro se o Add-On ficou atual."""
+    try:
+        install_addon(targets)
+    except GraphicSyncError as exc:
+        if os.name != "nt" or not isinstance(exc.__cause__, OSError):
+            raise
+        quote = lambda text: re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(text))  # o PowerShell trata-as todas como plicas
+        listed = " ".join(f'"{t}"' for t in [INSTALL, *targets])
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Start-Process -FilePath '{quote(sys.executable)}' "
+                        f"-ArgumentList '{quote(listed)}' -Verb RunAs -Wait"], check=False,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    places = [Path(t) for t in targets] or [f / ADDON for f in archicad_folders()]
+    return bool(places) and all(p.is_file() and is_current(p) for p in places)

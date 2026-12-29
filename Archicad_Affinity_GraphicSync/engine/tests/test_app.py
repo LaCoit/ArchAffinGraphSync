@@ -4,7 +4,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from graphicsync import archicad, bundle, update
 from graphicsync.app import OnlyOne, Window
 from tests import samples
 
@@ -55,6 +57,18 @@ class WindowTests(unittest.TestCase):
                          ("Planta", home.name, "Pronta a colocar no Affinity"))
         pdf.write_bytes(samples.plan("Sala de jantar"))
         self.assertTrue(wait(lambda: "Execute o Graphic Sync no Affinity" in log()), log())
+        with mock.patch.object(update, "check", return_value=None), mock.patch("tkinter.messagebox.showinfo") as told:
+            only_one.send([update.SEARCH])  # o que o Add-On pede
+            self.assertTrue(wait(lambda: told.called), log())
+        self.assertIn("Está tudo atualizado", told.call_args[0][1])
+        old, steps = [home / "GraphicSync.apx"], []
+        with mock.patch.multiple(archicad, running=lambda _: ["ac"], close=lambda *_: steps.append("fechar") or True,
+                                 reopen=lambda _: steps.append("abrir")), \
+             mock.patch.object(bundle, "outdated_addons", lambda *_: [] if "trocar" in steps else old), \
+             mock.patch.object(bundle, "install_addon_asking", lambda t: steps.append("trocar") or t == old):
+            only_one.send([update.ALL])  # o programa novo continua com o Add-On
+            self.assertTrue(wait(lambda: "Add-On do Archicad instalado" in log()), log())
+        self.assertEqual((steps, window.updating, window.old_addons), (["fechar", "trocar", "abrir"], False, []))
         window.help()
         window.conflicts()
         window.root.update()

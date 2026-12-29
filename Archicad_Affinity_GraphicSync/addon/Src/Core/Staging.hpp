@@ -72,6 +72,13 @@ void					WriteFileAtomically (const std::filesystem::path& file, const std::stri
 // userDirectory é a pasta do utilizador; o programa trabalha em <userDirectory>/GraphicSync.
 void					AnnounceProject (const std::filesystem::path& userDirectory, const std::filesystem::path& projectDirectory, const std::string& jobId);
 
+// Pede ao programa, aberto ou por abrir, que procure atualizações.
+void					AnnounceSearch (const std::filesystem::path& userDirectory);
+
+// <userDirectory>/GraphicSync/.archicad/<pid>.json. project vazio: nenhum que se possa reabrir.
+void					WriteArchicadState (const std::filesystem::path& userDirectory, unsigned long pid, const std::filesystem::path& program,
+											const std::filesystem::path& addon, const std::filesystem::path& project);
+
 // O que o utilizador escolheu da última vez, para a janela abrir igual.
 struct Choice {
 	std::string				setGuid;

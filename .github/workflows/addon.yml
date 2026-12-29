@@ -79,7 +79,11 @@ jobs:
 
       - name: Compilar o Add-On
         run: |
+          # A mesma marca para o mesmo código: assim uma versão nova do programa só pede para fechar o Archicad se o Add-On mudou.
+          $marca = git ls-tree -r HEAD -- "$env:ADDON_DIR/Src" "$env:ADDON_DIR/RINT" "$env:ADDON_DIR/RFIX" "$env:ADDON_DIR/RFIX.win" "$env:ADDON_DIR/CMakeLists.txt" "$env:ADDON_DIR/config.json" .github/workflows/addon.yml | git hash-object --stdin
+          if ($marca -notmatch '^[0-9a-f]{40}$') { exit 1 }
           cmake -S "$env:ADDON_DIR" -B _build -G "Visual Studio 17 2022" -A x64 -T v143 `
+            "-DGS_ADDON_STAMP=$marca" `
             "-DGS_ADDON_TOOLS_DIR=$env:GITHUB_WORKSPACE/_tools" `
             "-DAC_API_DEVKIT_DIR=$env:RUNNER_TEMP/devkit/Support"
           if ($LASTEXITCODE) { exit 1 }
@@ -96,6 +100,7 @@ jobs:
           foreach ($name in 'GetExportedFuncAddrs', 'SetImportedFuncAddrs') {
             if ($exports -notmatch $name) { Write-Error "Falta a exportação $name"; exit 1 }
           }
+          if (-not (Select-String -Quiet -Encoding ascii -Pattern 'GraphicSync-AddOn-[0-9a-f]{40}' $apx[0].FullName)) { Write-Error 'Falta a marca do código'; exit 1 }
           & $dumpbin /dependents $apx[0].FullName
           New-Item -ItemType Directory _out | Out-Null
           Copy-Item $apx[0].FullName _out/

@@ -216,6 +216,14 @@ static void TestFiles (const fs::path& root)
 		   == "{\"paths\": [\"" + EscapeJson (PathToUtf8 (project)) + "\"]}\n");
 	CHECK (Throws ([&] { AnnounceProject ("", project, GuidA); }));
 
+	AnnounceSearch (root / "utilizador");
+	CHECK (ReadAll (root / "utilizador" / "GraphicSync" / ".abrir" / "procurar.json") == "{\"paths\": [\"--procurar\"]}\n");
+	WriteArchicadState (root / "utilizador", 42, root / "Archicad.exe", root / "GraphicSync.apx", "");
+	CHECK (ReadAll (root / "utilizador" / "GraphicSync" / ".archicad" / "42.json")
+		   == "{\"program\": \"" + EscapeJson (PathToUtf8 (root / "Archicad.exe")) + "\", \"addon\": \""
+			  + EscapeJson (PathToUtf8 (root / "GraphicSync.apx")) + "\", \"project\": \"\"}\n");
+	CHECK (Throws ([&] { WriteArchicadState ("", 42, "", "", ""); }));
+
 	{
 	const fs::path person = root / "outra pessoa", place = person / "GraphicSync";
 	// Cada .pln tem a sua pasta; dois com o mesmo nome não se misturam sem perguntar.
