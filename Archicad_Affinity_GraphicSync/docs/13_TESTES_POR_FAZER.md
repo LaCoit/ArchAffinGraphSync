@@ -1,6 +1,6 @@
 # Testes por fazer no Windows
 
-Para o utilizador, com cópias de projetos. Marcar com a data e a versão.
+Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29-12-2026 o utilizador confirmou que, tirando o 10, ainda não fez nenhum com as últimas versões: começa na 0.15.2.
 
 | # | Fazer | Certo se | Resultado |
 |---|---|---|---|
@@ -22,5 +22,8 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão.
 | 16 | Enviar uma folha com uma vista de nome com acentos ("Alçado Sul") | o grupo no Affinity tem o nome certo | |
 | 17 | Enviar uma folha com um desenho rodado no Layout | os objetos dele ficam no grupo da vista | |
 | 18 | Um documento com duas páginas, uma folha em cada: atualizar | as duas ficam atualizadas | |
+| 19 | Colocar uma folha num documento novo em CMYK | as cores aparecem normais no ecrã e as imagens (logótipo) veem-se | |
+| 20 | Num documento CMYK já com folhas: **Acertar para impressão** | os pretos e as imagens ficam certos; o que foi pintado à mão não muda | |
+| 21 | Exportar em PDF/X-4 e imprimir uma prova | linhas finas e texto nítidos | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.
