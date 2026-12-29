@@ -1,6 +1,6 @@
 # Testes por fazer no Windows
 
-Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29-12-2026 o utilizador confirmou que, tirando o 10, ainda não fez nenhum com as últimas versões: começa na 0.15.2.
+Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29-12-2026 o utilizador confirmou que, tirando o 10, ainda não fez nenhum com as últimas versões: começa na 0.16.0.
 
 | # | Fazer | Certo se | Resultado |
 |---|---|---|---|
