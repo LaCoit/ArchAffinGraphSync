@@ -301,7 +301,11 @@ class Window:
         found = self.newer
         if self.updating:
             return
-        closing = "O Archicad fecha (pergunta primeiro se quer guardar) e volta a abrir no mesmo projeto. O Windows pode pedir permissão."
+        apps = archicad.running(self.hub)
+        closing = "O Windows pode pedir permissão."
+        if apps:  # um Add-On antigo não diz que projeto está aberto
+            closing = "O Archicad fecha (pergunta primeiro se quer guardar) e volta a abrir" + (
+                " no mesmo projeto. " if all(a["project"] for a in apps) else ". Depois abra outra vez o projeto. ") + closing
         if not found:
             if messagebox.askokcancel("Graphic Sync", f"Atualizar o Add-On do Archicad?\n\n{closing}", parent=self.root):
                 self.update_addon()

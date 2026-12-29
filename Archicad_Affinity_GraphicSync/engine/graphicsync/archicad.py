@@ -70,7 +70,7 @@ def reopen(apps):
     for app in apps:
         if alive.get(app["pid"]) == app["program"]:
             continue
-        project = app["project"] if app["project"] and Path(app["project"]).is_file() else ""
+        project = str(Path(app["project"])) if app["project"] and Path(app["project"]).is_file() else ""  # o Add-On escreve com /
         try:
             launch(app["program"], *([project] if project else []))
         except OSError:

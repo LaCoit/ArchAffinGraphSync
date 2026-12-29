@@ -97,3 +97,10 @@ O grupo tem a marca `graphicsync.view`. Um grupo desfeito não se refaz, e um no
 
 ## ADR-032 — Publicação com permissões mínimas
 **Estado:** aceite. A compilação do `.exe` corre código de terceiros, por isso só pode ler o repositório; a Release é outra tarefa, que não o corre. As dependências do `.exe` estão fixas por versão e SHA-256 em `tools/windows/requisitos-exe.txt`.
+
+## ADR-033 — Atualizar tudo num botão, com o Archicad a fechar-se a pedido
+**Estado:** aceite, pedido pelo utilizador em 29-12-2026. Um Add-On carregado não se troca com segurança; é o programa, e não o Add-On, que faz a troca. Pede ao Archicad que feche com a mensagem normal do Windows (`WM_CLOSE`), espera, troca o `.apx` e reabre-o. Nunca o termina à força: se o utilizador cancelar a gravação, nada muda. Enquanto o Archicad tiver uma janela aberta por cima ou estiver a publicar, o pedido espera.
+
+O Add-On (carregado no arranque, `APIAddon_Preload`) escreve em `<utilizador>/GraphicSync/.archicad/<pid>.json` onde está o Archicad, o próprio Add-On e o `.pln` aberto. Com isso reabre-se o projeto certo e troca-se o Add-On onde ele estiver. Para trocar noutra pasta com permissão de administrador, o programa só aceita um ficheiro que já exista e se chame `GraphicSync.apx`.
+
+Cada compilação dá um ficheiro diferente, mesmo com o mesmo código. Por isso o `.apx` traz a marca `GraphicSync-AddOn-<hash das fontes>`, e é ela que se compara.

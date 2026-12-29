@@ -109,7 +109,7 @@ jobs:
           $ac = Start-Process "$pasta\Archicad.exe" -PassThru
           Start-Sleep 3
           $estado = New-Item -ItemType Directory -Force "$env:USERPROFILE\GraphicSync\.archicad"
-          [IO.File]::WriteAllText("$estado\$($ac.Id).json", (@{ program = "$pasta\Archicad.exe"; addon = $apx; project = $projeto } | ConvertTo-Json))
+          [IO.File]::WriteAllText("$estado\$($ac.Id).json", (@{ program = "$pasta\Archicad.exe".Replace('\', '/'); addon = $apx.Replace('\', '/'); project = $projeto.Replace('\', '/') } | ConvertTo-Json))
           Start-Process dist/GraphicSync.exe -ArgumentList '--tudo'
           foreach ($i in 1..40) { Start-Sleep 1; if ((Get-Content $registo).Count -ge 3) { break } }
           Get-Content $registo

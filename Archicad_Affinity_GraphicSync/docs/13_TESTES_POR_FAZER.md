@@ -12,7 +12,7 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29
 | 6 | O mesmo com um segundo projeto | não pede outra pasta no Affinity | |
 | 7 | Exportar um PDF para a pasta `PDF` de um projeto | aparece na janela sem o adicionar | |
 | 8 | Folha A0 real | coloca e atualiza | |
-| 9 | Quando houver versão nova: **Atualizar** | o programa fecha e abre na versão nova | |
+| 9 | Quando houver versão nova: **Atualizar tudo**, com o Archicad aberto num projeto | o programa e o Archicad fecham e reabrem, o Archicad no mesmo projeto | |
 | 10 | Fechar e abrir o Affinity depois de autorizar a pasta | a pasta continua em Configurações > Scripts e o script não a volta a pedir | sim, 28-12-2026, 0.11.0 (dito pelo utilizador) |
 | 11 | Com dois projetos, duplo clique em Graphic Sync no Affinity | cada folha da lista diz de que projeto é | |
 | 12 | Colocar uma folha com fundo branco, tirá-lo e voltar a pô-lo | vê-se o xadrez da transparência e depois o branco | |

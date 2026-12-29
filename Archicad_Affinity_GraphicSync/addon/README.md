@@ -10,6 +10,7 @@ Acrescenta à barra do Archicad o menu **Graphic Sync**. A opção **Enviar folh
 | Abrir a pasta do projeto | Abre a pasta com `PDF` e `Ficheiros Affinity` |
 | Ver o registo da última publicação | Abre o `addon-ultima-execucao.txt` |
 | Como usar... | Passos resumidos |
+| Procurar atualizações... | Pede ao programa que atualize tudo; se o Add-On mudou, o Archicad fecha e reabre no mesmo projeto |
 
 ## O que faz
 
