@@ -116,7 +116,14 @@ jobs:
           if ((Get-Content $registo) -join ',' -ne "abriu ,fechou,abriu $projeto") { throw 'o Archicad não fechou e reabriu no projeto' }
           if ((Get-FileHash $apx).Hash -ne (Get-FileHash extra/GraphicSync.apx).Hash) { throw 'o Add-On não foi trocado' }
           if (Test-Path "$apx.tmp") { throw 'ficou um ficheiro temporário' }
-          Stop-Process -Name GraphicSync, Archicad -Force
+          # Fechar o programa não pode levar atrás o Archicad que ele reabriu.
+          Start-Sleep 3
+          Get-Process GraphicSync | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }
+          foreach ($i in 1..20) { Start-Sleep 1; if (-not (Get-Process GraphicSync -ErrorAction SilentlyContinue)) { break } }
+          if (Get-Process GraphicSync -ErrorAction SilentlyContinue) { throw 'o programa não fechou' }
+          Start-Sleep 2
+          if (-not (Get-Process Archicad -ErrorAction SilentlyContinue)) { throw 'o Archicad fechou com o programa' }
+          Stop-Process -Name Archicad -Force
       - name: Atualizar-se sozinho
         run: |
           $ErrorActionPreference = 'Stop'
