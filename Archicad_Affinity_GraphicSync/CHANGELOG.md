@@ -162,7 +162,7 @@ Depois de abrir um projeto na 0.15.0, as versões anteriores já não o consegue
 - O documento novo pode ser criado logo em CMYK.
 - Num documento CMYK, trocar o preto simples por um preto de quatro tintas já conta como alteração sua.
 
-## Por publicar
+## 0.16.0 — 29-12-2026
 - **Um só botão atualiza tudo**: programa, script do Affinity e Add-On do Archicad. Se o Add-On tiver mudado, o Archicad fecha (pergunta primeiro se quer guardar), o Add-On é trocado e o Archicad volta a abrir no mesmo projeto.
 - No Archicad, comando novo **Graphic Sync > Procurar atualizações...**, que faz o mesmo.
 - O Add-On é atualizado onde estiver, mesmo que tenha sido posto à mão no Gestor de Add-Ons a partir de outra pasta.

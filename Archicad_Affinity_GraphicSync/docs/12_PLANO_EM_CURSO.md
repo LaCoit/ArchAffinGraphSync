@@ -45,3 +45,8 @@ Pedida pelo utilizador antes de começar o Photoshop.
 - Um plugin UXP (`.ccx`) só se o ensaio falhar: com manifesto v5 exige o Photoshop 23.3 (2022) ou mais recente, e deixava de fora quem tiver um mais antigo.
 - Limite do Photoshop: cerca de 8000 camadas por documento, e há folhas com 34 000 objetos. Por isso, uma camada por vista e não por objeto.
 - O utilizador não tem Photoshop; é para 2 ou 3 colegas, com versões diferentes. O plugin não se pode provar neste PC: é preciso um colega para o ensaio.
+
+## Um só botão e apagar projetos (29-12-2026, 0.16.0)
+Pedido pelo utilizador (ADR-033 e ADR-034). TESTED no Archicad 30.0.0 INT em Wine: menu **Procurar atualizações...**, um clique, guardar, troca do Add-On e reabertura no mesmo projeto; espera por janelas abertas; desistir não muda nada. No Windows do GitHub, o mesmo com um Archicad fingido, e a Reciclagem verdadeira. Falta o Archicad verdadeiro em Windows (testes 22 e 23).
+
+A passagem da 0.15.2 para a 0.16.0 ainda é feita pelo programa antigo: depois dela aparece **Atualizar o Add-On do Archicad...**, mais um clique, e dessa vez o Archicad reabre sem o projeto. Daí em diante é um só.
