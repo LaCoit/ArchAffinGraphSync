@@ -1,4 +1,4 @@
-"""Sequências ao acaso no Affinity real: python affinity/tests/fuzz_in_affinity.py <Área de Trabalho> <semente> <segundos>
+"""Sequências ao acaso no Affinity real: python affinity/tests/fuzz_in_affinity.py <Área de Trabalho> <semente> <segundos> [cmyk]
 
 Semente par: só mudanças do Archicad, anulações e grupos; a imagem tem de ficar igual ao PDF.
 Semente ímpar: também edições do utilizador; nada dele se pode perder.
@@ -18,7 +18,10 @@ def session():
     found = T.Session(tempfile.mkdtemp(prefix="graphicsync-exp-", dir=sys.argv[1]))
     found.js(T.CLOSE_TESTS)
     # Nome novo: o Affinity às vezes julga aberto um ficheiro que já fechou (OPEN_IN_APP).
-    found.js(T.NEW_DOCUMENT.replace('graphicsync-teste', f'graphicsync-teste-{found.root.parent.name[-8:]}'))
+    new = T.NEW_DOCUMENT.replace('graphicsync-teste', f'graphicsync-teste-{found.root.parent.name[-8:]}')
+    if "cmyk" in sys.argv:
+        new = new.replace("const doc =", "options.rasterFormat = require('affinity:raster').RasterFormat.CMYKA8; const doc =")
+    found.js(new)
     # Trabalho feito depois de anular em parte: sem isto abre-se a pergunta, e o teste fica à espera.
     found.state = lambda: found.js('G.finishUndo(Document.current, false); return G.readState(Document.current);')
     return found

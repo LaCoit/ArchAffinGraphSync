@@ -7,7 +7,7 @@
 // Formatos trocados: ../specs/affinity-exchange.md
 
 const { Application } = require('/application.js');
-const { Colour } = require('/colours.js');
+const { Colour, ColourType } = require('/colours.js');
 const { AddChildNodesCommandBuilder, CompoundCommandBuilder, DocumentCommand, NodeChildType, NodeMoveType } = require('/commands.js');
 const { BlendMode } = require('/common.js');
 const { Dialog, DialogResult } = require('/dialog.js');
@@ -25,6 +25,7 @@ const { StoryBuilder } = require('/storybuilder.js');
 const { FontWidth, GlyphAttDoubleType, StoryDelta } = require('/storydelta.js');
 const { ParagraphAttDoubleType, ParagraphLeadingType } = require('/storydelta.js');
 const { WindingOrder } = require('affinity:geometry');
+const { RasterFormat } = require('affinity:raster');
 const { Timer } = require('/timers.js');
 const { UnitType } = require('/units.js');
 
@@ -199,8 +200,25 @@ function readFill(descriptor) {
     if (!colour)
         return descriptor?.fill ? `tipo ${descriptor.fillType?.key ?? descriptor.fillType?.value ?? '?'}` : 'nenhum';
     const { r, g, b, alpha } = colour.rgba8;
-    return [r, g, b, alpha];
+    if (colour.type.value !== ColourType.CMYK.value)
+        return [r, g, b, alpha];
+    const { c, m, y, k } = colour.cmyka8; // preto só com tinta preta e preto de quatro tintas são iguais em RGB
+    return [r, g, b, alpha, c, m, y, k];
 }
+
+/** Uma imagem num formato que não é o do documento (CMYK, 16 bits) não se vê, embora saia no PDF (TESTED no 3.3.4). */
+function inFormat(bitmap, format) {
+    if (bitmap.format.value === format.value)
+        return bitmap;
+    const { width, height } = bitmap, converted = Bitmap.create(width, height, format);
+    bitmap.copyTo(converted, { x: 0, y: 0, width, height }, 0, 0);
+    return converted;
+}
+
+const pictureFill = (bitmap, place) =>
+    FillDescriptor.create(BitmapFill.create(bitmap, RasterExtendType.Zero, RasterResamplerType.Bicubic, false), true, place, BlendMode.Normal, false);
+
+const isPress = doc => doc.format?.value === RasterFormat.CMYKA8.value;
 
 function asTransform(matrix) {
     const transform = Transform.createIdentity();
@@ -377,6 +395,7 @@ class Factory {
         this.useSheet(null);
         this.warnings = new Set();
         this.none = FillDescriptor.createNone();
+        this.press = isPress(doc);
         this.families = null;
         this.fonts = new Map();
     }
@@ -393,6 +412,9 @@ class Factory {
         if (source.image)
             return this.picture(source);
         const [r, g, b, alpha] = source.rgba;
+        // Em RGB, o preto ia para a gráfica com as quatro tintas (C72 M68 Y67 K88, TESTED no 3.3.4) e as linhas finas esborratavam.
+        if (this.press && r === g && g === b)
+            return FillDescriptor.createSolid(Colour.createCMYKA8({ c: 0, m: 0, y: 0, k: 255 - r, alpha }), BlendMode.Normal);
         return FillDescriptor.createSolid(Colour.createRGBA8({ r, g, b, alpha }), BlendMode.Normal);
     }
 
@@ -401,16 +423,15 @@ class Factory {
         const path = join(this.images, image), k = this.scale;
         if (!this.bitmaps.has(path)) {
             try {
-                this.bitmaps.set(path, Bitmap.loadFromFile(path));
+                this.bitmaps.set(path, inFormat(Bitmap.loadFromFile(path), this.doc.format));
             } catch (error) {
                 throw new Error(`não foi possível abrir a imagem ${path} (${error.message || error})`);
             }
         }
-        const fill = BitmapFill.create(this.bitmaps.get(path), RasterExtendType.Zero, RasterResamplerType.Bicubic, false);
         // A imagem ocupa de -1 a 1 nos dois eixos (TESTED no 3.3.4).
         const place = Transform.createTranslate((x0 + x1) / 2 * k, (y0 + y1) / 2 * k)
             .multiply(Transform.createScale((x1 - x0) / 2 * k, (y1 - y0) / 2 * k));
-        return FillDescriptor.create(fill, true, place, BlendMode.Normal, false);
+        return pictureFill(this.bitmaps.get(path), place);
     }
 
     line(stroke) {
@@ -834,6 +855,55 @@ function backgroundActions(doc, sheets) {
     });
 }
 
+/**
+ * O que foi escrito para outro formato de documento, sem o que o utilizador mudou: cinzentos e pretos de antes de
+ * passar a CMYK (ou a RGB), e imagens que não se veem.
+ */
+function wrongInks(doc) {
+    const press = isPress(doc), wrong = (now, applied) => Array.isArray(now) && now[0] === now[1] && now[1] === now[2]
+        && (now.length === 8) !== press && same(now, applied);
+    return findContainers(doc).map(({ node: container, objects }) => ({ container, objects: objects.flatMap(({ node, tag }) => {
+        const isText = node.isTextNode, story = isText && node.storyInterface.story;
+        if (!tag.applied || isText && story.isEmpty)
+            return [];
+        const brush = isText ? story.getGlyphAtts(0).brushFill : node.brushFillInterface.currentDescriptor, fill = readFill(brush);
+        const bitmap = !isText && brush.fill?.bitmap;
+        if (bitmap && bitmap.format.value !== doc.format.value && fill === tag.applied.fill)
+            return [{ node, tag, picture: true }];
+        const pen = isText ? null : readFill(node.lineStyleInterface.penFillDescriptor);
+        const found = { fill: wrong(fill, tag.applied.fill) && fill, pen: wrong(pen, tag.applied.stroke?.colour) && pen };
+        return (found.fill || found.pen) && !(isText && readNode(node).fill === 'vários') ? [{ node, tag, ...found }] : [];
+    }) })).filter(c => c.objects.length);
+}
+
+function fixInks(doc, found = wrongInks(doc)) {
+    const factory = new Factory(doc);
+    touched = true;
+    keepingSpread(doc, () => found.forEach(({ container, objects }) => {
+        goToSpreadOf(doc, container);
+        executeAll(doc, objects.flatMap(({ node, tag, fill, pen, picture }) => {
+            const selection = Selection.create(doc, node), applied = { ...tag.applied }, commands = [];
+            if (picture) {
+                const { fill: { bitmap }, transform } = node.brushFillInterface.currentDescriptor;
+                return [DocumentCommand.createSetBrushFill(selection, pictureFill(inFormat(bitmap, doc.format), transform))];
+            }
+            if (fill) {
+                const ink = factory.fill({ rgba: fill });
+                applied.fill = readFill(ink);
+                commands.push(node.isTextNode ? DocumentCommand.createFormatText(selection, StoryDelta.createBrushFill(ink))
+                    : DocumentCommand.createSetBrushFill(selection, ink));
+            }
+            if (pen) {
+                const ink = factory.fill({ rgba: pen });
+                applied.stroke = { ...applied.stroke, colour: readFill(ink) };
+                commands.push(DocumentCommand.createSetPenFill(selection, ink));
+            }
+            return [...commands, tagCommand(doc, node, TAG_OBJECT, { ...tag, applied })];
+        }));
+    }));
+    return found.reduce((sum, c) => sum + c.objects.length, 0);
+}
+
 /** Verdadeiro se esta execução já mexeu no documento: as mensagens de erro têm de o dizer. */
 let touched = false;
 
@@ -1149,8 +1219,10 @@ function carryOut(doc, project, plan) {
     return [doc.path || !FileSystemApi.exists(folder) ? 'Feito. Guarde o documento.' : `Feito. Guarde o documento, por exemplo em\n${folder}`, ...warnings];
 }
 
-function newDocument(sheet) {
+function newDocument(sheet, press = false) {
     const options = NewDocumentOptions.createDefault();
+    if (press)
+        options.rasterFormat = RasterFormat.CMYKA8; // com o perfil CMYK escolhido nas configurações do Affinity
     options.dpi = 300;
     options.units = UnitType.Millimetre;
     options.width = sheet.width_mm;
@@ -1161,11 +1233,11 @@ function newDocument(sheet) {
 }
 
 /** `background`: true ou false; sem valor, é branco só num documento novo, para não tapar o que já lá estiver. */
-function place(doc, sheet, background = !doc) {
+function place(doc, sheet, background = !doc, press = false) {
     reachable(join(sheet.project, 'graphicsync.manifest.json')); // um projeto do Add-On fica ao lado do .pln
     if (Date.now() - lastBeat(sheet.project) > ENGINE_LOST_MS) // antes de criar um documento que ficaria vazio
         throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
-    const target = doc ?? newDocument(sheet), answer = requestPlan(target, sheet.project, [sheet.guid])?.plan;
+    const target = doc ?? newDocument(sheet, press), answer = requestPlan(target, sheet.project, [sheet.guid])?.plan;
     if (!answer)
         return null;
     // O plano também traz o que mudou nas folhas já colocadas; aqui só se pediu para colocar.
@@ -1223,15 +1295,14 @@ function firstPlacement(doc) {
         return null;
     if (!sheets.length)
         throw new Error('esse projeto ainda não tem folhas. Adicione o PDF no programa Graphic Sync');
-    const choices = [{ label: 'Folha:', options: sheetNames(sheets) }];
-    if (doc)
-        choices.push({ label: 'Onde:', options: ['Num documento novo, do tamanho da folha', 'Neste documento'] });
+    const choices = [{ label: 'Folha:', options: sheetNames(sheets) },
+        { label: 'Onde:', options: ['Num documento novo em RGB (ecrã)', 'Num documento novo em CMYK (impressão)', ...(doc ? ['Neste documento'] : [])] }];
     choices.push({ label: 'Fundo:', options: [...(doc ? ['Automático (branco só num documento novo)'] : []), 'Branco', 'Transparente'] });
     const chosen = choose([], choices);
     if (!chosen)
         return null;
-    const background = doc ? [undefined, true, false][chosen[2]] : chosen[1] === 0;
-    return place(chosen[1] === 1 && doc ? doc : null, sheets[chosen[0]], background);
+    const background = doc ? [undefined, true, false][chosen[2]] : chosen[2] === 0;
+    return place(chosen[1] === 2 ? doc : null, sheets[chosen[0]], background, chosen[1] === 1);
 }
 
 /** Documento já ligado: vê logo o que mudou e propõe atualizar. */
@@ -1244,6 +1315,10 @@ function update(doc, project) {
         actions.push({ label: 'Atualizar', run: () => carryOut(doc, project, plan) });
     if (changes || plan.conflicts.length)
         actions.push({ label: 'Ver primeiro o que muda (imagem)', run: () => showChanges(doc, project) });
+    const inks = wrongInks(doc), wrong = inks.flatMap(c => c.objects), hidden = wrong.filter(o => o.picture).length, black = wrong.length - hidden;
+    if (wrong.length)
+        actions.push({ label: isPress(doc) ? 'Acertar para impressão (pretos e imagens)' : 'Acertar pretos e imagens',
+            run: () => [`${fixInks(doc, inks)} objeto(s) acertados. Guarde o documento.`] });
     if (!actions.length)
         actions.push({ label: 'Fechar', run: () => null });
     for (const sheet of sheetsOf(project))
@@ -1262,6 +1337,8 @@ function update(doc, project) {
         } });
     const stray = strayObjects(doc), quiet = !changes && !plan.conflicts.length && !plan.warnings.length;
     const chosen = choose([...(quiet ? ['Está tudo em dia.'] : changes ? [] : ['Não há nada para atualizar.']), ...describePlan(plan).filter(Boolean),
+        ...(black && isPress(doc) ? [`${black} objeto(s) têm o preto em quatro tintas: na impressão, as linhas finas e o texto podem sair esborratados.`] : []),
+        ...(hidden ? [`${hidden} imagem(ns) do Archicad não se veem, porque o documento tem outro formato de cor.`] : []),
         ...(stray ? [`${stray} objeto(s) do Archicad estão fora da camada da folha: não são atualizados.`] : [])],
         [{ label: 'Ação:', options: actions.map(a => a.label) }]);
     return chosen && actions[chosen[0]].run();
@@ -1289,5 +1366,5 @@ function main() {
 if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
-    module.exports = { main, applyPlan, backgroundOf, commonShift, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fontTraits, hash,
-        hubFolder, invert, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, strayObjects, viewGroups };
+    module.exports = { main, applyPlan, backgroundOf, commonShift, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fixInks, fontTraits, hash,
+        hubFolder, invert, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, strayObjects, viewGroups, wrongInks };

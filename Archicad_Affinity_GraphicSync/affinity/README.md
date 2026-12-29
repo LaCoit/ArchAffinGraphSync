@@ -20,7 +20,7 @@ Só se importa uma vez: o que fica na Biblioteca é um carregador, e o código a
 
 1. Na janela do Graphic Sync, **Adicionar PDF...** (uma vez por folha). Deixar o programa aberto.
 2. No Affinity: **duplo clique** em *Graphic Sync*, na Biblioteca de scripts.
-3. Documento ainda sem folhas: escolher a folha e **OK**. O script cria um documento com o tamanho dela, ou coloca-a no que estiver aberto.
+3. Documento ainda sem folhas: escolher a folha e **OK**. O script cria um documento com o tamanho dela, em RGB ou CMYK, ou coloca-a no que estiver aberto.
 4. Documento já com folhas: o script verifica logo se o PDF mudou, mostra o resumo e **OK** atualiza. Guardar o documento.
 
 Para atualizar basta exportar o PDF por cima e repetir o passo 2.
@@ -31,7 +31,16 @@ Para atualizar basta exportar o PDF por cima e repetir o passo 2.
 | Ver primeiro o que muda (imagem) | Abre a folha noutro separador, com as alterações marcadas a cores. Não altera nada |
 | Colocar também: *folha* | Cria uma instância nova dessa folha, numa camada própria |
 | Pôr/Tirar o fundo branco: *folha* | Mostra, esconde ou cria a camada **Fundo** dessa folha |
+| Acertar para impressão (pretos e imagens) | Só aparece se houver folhas colocadas quando o documento ainda não era CMYK, ou por uma versão anterior à 0.15.2 (ver abaixo) |
 | Registar cópia (da seleção) | Só aparece se houver cópias feitas à mão: dá-lhes identidade própria |
+
+## Imprimir em CMYK
+
+- Num documento CMYK, os pretos e cinzentos do Archicad entram só com tinta preta (K). Em RGB, o Affinity mandava o preto para a gráfica com as quatro tintas (C72 M68 Y67 K88), e as linhas finas e o texto podiam sair esborratados. TESTED no 3.3.4, exportando para PDF/X-4.
+- As outras cores continuam em RGB e é o Affinity que as converte ao exportar, com o perfil do documento. O perfil é o que estiver nas configurações do Affinity: confirmar com a gráfica qual usa.
+- Um cinzento dentro de uma imagem sai com as quatro tintas.
+- As imagens entram no formato do documento (CMYK, 16 bits). Até à 0.15.1 não se viam nesses documentos, embora saíssem no PDF: **Acertar para impressão** trá-las de volta.
+- Converter para CMYK um documento que já tem folhas não estraga nada. Depois disso, executar o script e escolher **Acertar para impressão**. O que tiver sido pintado à mão fica como está.
 
 ## O que acontece às alterações do utilizador
 

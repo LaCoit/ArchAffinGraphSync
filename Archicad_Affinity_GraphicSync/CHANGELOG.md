@@ -154,3 +154,10 @@ Depois de abrir um projeto na 0.15.0, as versões anteriores já não o consegue
 - Dois avisos que se repetiam para sempre dizem-se uma só vez.
 - Se o script do Affinity não puder ser atualizado ao abrir o programa, a janela diz.
 - A atualização do programa insiste se o antivírus estiver a ler o ficheiro novo, em vez de desistir logo.
+
+## 0.15.2 — 29-12-2026
+- Documentos CMYK: os pretos e cinzentos do Archicad saem na gráfica só com tinta preta. Até aqui saíam com as quatro tintas, e as linhas finas e o texto podiam ficar esborratados.
+- As imagens do Archicad não se viam em documentos CMYK ou de 16 bits. Agora veem-se.
+- Ação nova no script, **Acertar para impressão**, para as folhas que já estavam num documento CMYK. Não toca no que tiver pintado à mão.
+- O documento novo pode ser criado logo em CMYK.
+- Num documento CMYK, trocar o preto simples por um preto de quatro tintas já conta como alteração sua.

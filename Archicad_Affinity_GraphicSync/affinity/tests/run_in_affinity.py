@@ -637,6 +637,111 @@ def exchange(session):
     check("motor fechado: diz-se depressa", "não está aberto" in said[-1] and waited < 60, f"{waited:.0f} s; {said[-1]}")
 
 
+def inks(path):
+    """Tintas usadas num PDF: conjunto de (c, m, y, k) em percentagem, ou o operador se a cor não for CMYK."""
+    import pikepdf
+    found = set()
+
+    def walk(owner):
+        for item in pikepdf.parse_content_stream(owner):
+            name = str(item.operator)
+            if name in ("k", "K"):
+                found.add(tuple(round(float(x) * 100) for x in item.operands))
+            elif name in ("rg", "RG", "g", "G"):
+                found.add(name)
+        for form in (owner.get("/Resources", {}).get("/XObject", {}) or {}).values():
+            if form.get("/Subtype") == "/Form":
+                walk(form)
+    with pikepdf.open(path) as pdf:
+        for page in pdf.pages:
+            walk(page)
+    return found
+
+
+def press(session):
+    """Documentos CMYK para a gráfica: o preto do Archicad sai só com tinta preta."""
+    s, check = session, session.check
+    parts = [samples.HATCH, samples.WALL, samples.label("Cozinha"), "0.5 g 400 300 60 40 re f", "1 0 0 rg 300 300 60 40 re f",
+             "1 1 1 rg 0 0 0 RG 0.3 w 500 300 60 40 re B"]
+    data = s.publish(*parts)
+    formats = "const { RasterFormat } = require('affinity:raster'); "
+
+    def exported(name):
+        s.js("const { FileExportOptions, FileExportArea } = require('/document.js'); Document.current.export("
+             + json.dumps(f"{s.windows}\\{name}") + ", FileExportOptions.createWithPresetName('PDF/X-4'), FileExportArea.createForWholeDocument()); return null;")
+        return inks(s.root / name)
+
+    def only_black(found):
+        return bool(found) and all(isinstance(i, tuple) and (i[:3] == (0, 0, 0) or i[0] < 5 < i[1]) for i in found)  # o vermelho fica
+
+    new = NEW_DOCUMENT.replace("const doc =", formats + "options.rasterFormat = RasterFormat.CMYKA8; const doc =")
+    s.js(new.replace("graphicsync-teste", "graphicsync-teste-cmyk"))
+    s.sync(place=[s.layout])
+    check("colocar em CMYK", s.plan()["instances"] == [] and not any(o["changed"] for o in s.state()["instances"][0]["objects"]))
+    found = exported("a.pdf")
+    check("no PDF da gráfica o preto é só preto", only_black(found) and (0, 0, 0, 100) in found, str(found))
+    difference = image_difference(data, s.image())
+    check("e o aspeto é o do PDF", difference < 0.001, f"{difference:.3%}")
+    s.js(NODE + "const p = doc.path; doc.save(); doc.close(); Document.load(p); return null;")
+    check("guardar e reabrir não altera nada", not any(o["changed"] for o in s.state()["instances"][0]["objects"]))
+
+    # O utilizador muda o preto da parede para um preto de quatro tintas: em RGB é a mesma cor.
+    s.js(NODE + """const o = all[0].objects.find(o => !o.node.isTextNode && o.tag.applied.stroke !== 'nenhum').node;
+        doc.executeCommand(DocumentCommand.createSetPenFill(Selection.create(doc, o), FillDescriptor.createSolid(
+            Colour.createCMYKA8({ c: 150, m: 100, y: 100, k: 255, alpha: 255 }), BlendMode.Normal)));""")
+    check("preto de quatro tintas posto pelo utilizador é dele", [list(o["changed"]) for o in s.state()["instances"][0]["objects"]].count(["stroke"]) == 1)
+    s.js("Document.current.undo(); return null;")
+    parts[2], parts[3] = samples.label("Cozinha").replace("0 0 0 rg", "0.2 0.2 0.2 rg"), "0 g 400 300 60 40 re f"
+    data = s.publish(*parts, "0 0 0 RG 1 w 420 400 m 500 460 l S")
+    plan = s.sync()
+    found = exported("b.pdf")
+    check("atualizar em CMYK", not plan["conflicts"] and s.plan()["instances"] == [] and only_black(found) and (0, 0, 0, 80) in found, str(found))
+    check("nada por acertar", s.js("return G.wrongInks(Document.current).length;") == 0)
+
+    # Imagens: noutro formato que não o do documento, não se viam.
+    for kind in ("CMYKA8", "RGBA16"):
+        s.js(CLOSE_TESTS)
+        s.js(NEW_DOCUMENT.replace("const doc =", f"{formats}options.rasterFormat = RasterFormat.{kind}; const doc =")
+             .replace("graphicsync-teste", f"graphicsync-teste-imagem-{kind}"))
+        picture = samples.graphics("\n".join([samples.HATCH, "q 160 0 0 80 420 300 cm /Img Do Q", samples.WALL]))
+        s.pdf.write_bytes(picture)
+        import_pdf(s.root, s.pdf)
+        s.sync(place=[s.layout])
+        check(f"imagem em {kind}", image_difference(picture, s.image()) < 0.0005 and s.plan()["instances"] == [])
+        s.js(NODE + """const { node } = all[0].objects.find(o => o.node.brushFillInterface.currentDescriptor.fill?.bitmap), now = node.brushFillInterface.currentDescriptor;
+            const old = Bitmap.create(now.fill.bitmap.width, now.fill.bitmap.height, RasterFormat.RGBA8);
+            now.fill.bitmap.copyTo(old, { x: 0, y: 0, width: old.width, height: old.height }, 0, 0);
+            doc.executeCommand(DocumentCommand.createSetBrushFill(Selection.create(doc, node), pictureFill(old, now.transform)));""")
+        lost = image_difference(picture, s.image())
+        fixed = s.js("return G.fixInks(Document.current);")
+        difference = image_difference(picture, s.image())
+        check("a que não se via volta a ver-se", lost > 0.01 and fixed == 1 and difference < 0.0005 and s.plan()["instances"] == []
+              and s.js("return G.wrongInks(Document.current).length;") == 0, f"{lost:.3%} {difference:.3%}")
+    s.publish(*parts, "0 0 0 RG 1 w 420 400 m 500 460 l S")
+
+    # Documento RGB com folhas, convertido depois.
+    s.js(CLOSE_TESTS)
+    s.js(NEW_DOCUMENT.replace("graphicsync-teste", "graphicsync-teste-rgb"))
+    s.sync(place=[s.layout])
+    s.js(formats + "Document.current.format = RasterFormat.CMYKA8; return null;")
+    check("converter para CMYK não conta como alteração", not any(o["changed"] for o in s.state()["instances"][0]["objects"]))
+    check("mas o preto sai em quatro tintas", any(i[0] > 50 and i[3] > 50 for i in exported("c.pdf")))
+    s.js(NODE + """const o = all[0].objects.find(o => o.node.isTextNode).node;
+        doc.executeCommand(DocumentCommand.createFormatText(Selection.create(doc, o), StoryDelta.createBrushFill(FillDescriptor.createSolid(
+            Colour.createRGBA8({ r: 255, g: 0, b: 0, alpha: 255 }), BlendMode.Normal))));""")
+    before = s.js("return Document.current.history.position;")
+    fixed, steps = s.js("return [G.fixInks(Document.current), Document.current.history.position];")
+    found = exported("d.pdf")
+    changed = [list(o["changed"]) for o in s.state()["instances"][0]["objects"] if o["changed"]]
+    check("acertar os pretos", fixed == 5 and only_black(found) and changed == [["fill"]], f"{fixed} objetos, {found}, {changed}")
+    s.js("Document.current.undo(); return null;")
+    check("num só Ctrl+Z", s.js("return G.wrongInks(Document.current)[0].objects.length;") == fixed, f"{before} {steps}")
+    s.js("return G.fixInks(Document.current);")
+    check("sem nada por aplicar", s.plan()["instances"] == [])
+    difference = image_difference(data, s.image())
+    check("nem mudança de aspeto", difference < 0.003, f"{difference:.3%}")
+
+
 def pictures(session):
     """Imagem e gradiente: aspeto, troca no mesmo nó e posição do utilizador mantida."""
     s, check = session, session.check
@@ -726,14 +831,14 @@ def real(session, pdf, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "texts", "moved", "views", "guards", "exchange", "pictures", "stress"))
+    parser.add_argument("--only", choices=("cycle", "texts", "moved", "views", "guards", "exchange", "pictures", "press", "stress"))
     parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
     parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("views", views), ("guards", guards), ("exchange", exchange), ("pictures", pictures), ("stress", stress)]
+    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("views", views), ("guards", guards), ("exchange", exchange), ("pictures", pictures), ("press", press), ("stress", stress)]
     if args.pdf:
         tests = [("real", lambda s: real(s, args.pdf, args.revision))]
     for name, test in tests:

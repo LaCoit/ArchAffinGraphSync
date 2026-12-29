@@ -36,9 +36,12 @@ Uma segunda revisão, por outro agente, encontrou um erro introduzido pela prime
 Pedida pelo utilizador antes de começar o Photoshop.
 - Corrigido e provado no Affinity real: folha movida com Ctrl+A, palavra com formatação própria, dpi mudado depois de colocar, Fundo quando a folha muda de formato, avisos que se repetiam.
 - As sequências ao acaso (`affinity/tests/fuzz_in_affinity.py`) seguem agora o mesmo caminho do programa (`confirm_plan(late=True)` antes de planear).
-- Por verificar: documentos CMYK, pranchetas (artboards) e imagens rodadas ou escaladas pelo utilizador.
+- CMYK (pedido do utilizador, que imprime): verificado e corrigido depois da 0.15.1; grupo `press` do `run_in_affinity.py`.
+- Por verificar: pranchetas (artboards) e imagens rodadas ou escaladas pelo utilizador.
 
 ## Photoshop (por começar)
-- O motor e o Add-On servem como estão; falta um plugin UXP (`.ccx`, instalável fora do Marketplace) e a escolha do destino por projeto.
+- **Proposta (29-12-2026): sem plugin.** O motor escreve, numa pasta `Photoshop` do projeto, um PDF transparente por vista, sempre com o mesmo nome e o tamanho da folha. No Photoshop colocam-se uma vez como Objetos Inteligentes ligados (*Place Linked*); depois, *Update All Modified Content* traz a versão nova. Não depende da versão do Photoshop de cada colega.
+- FACT: *Update All Modified Content* atualiza todos os objetos ligados do documento (Adobe). NÃO PROVADO: máscaras, filtros e posição ficarem depois de atualizar um PDF; a versão mínima do Photoshop. É o primeiro ensaio, com um colega.
+- Um plugin UXP (`.ccx`) só se o ensaio falhar: com manifesto v5 exige o Photoshop 23.3 (2022) ou mais recente, e deixava de fora quem tiver um mais antigo.
 - Limite do Photoshop: cerca de 8000 camadas por documento, e há folhas com 34 000 objetos. Por isso, uma camada por vista e não por objeto.
-- Falta saber: a versão do Photoshop do utilizador. Começa por um ensaio pequeno.
+- O utilizador não tem Photoshop; é para 2 ou 3 colegas, com versões diferentes. O plugin não se pode provar neste PC: é preciso um colega para o ensaio.
