@@ -27,5 +27,9 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29
 | 21 | Exportar em PDF/X-4 e imprimir uma prova | linhas finas e texto nítidos | |
 | 22 | No Archicad, com alterações por guardar: **Graphic Sync > Procurar atualizações...** | se o Add-On mudou, pergunta se quer guardar, fecha e reabre no mesmo projeto | |
 | 23 | **Projetos... > Apagar projeto...** num projeto de teste | a pasta aparece na Reciclagem e os outros projetos ficam | |
+| 24 | Guardar tudo, fechar o Archicad, o Affinity e o Graphic Sync, desligar o computador e continuar noutro dia | o programa mostra os mesmos projetos e folhas, com o estado em que estavam; ao abrir o `.af`, a folha continua ligada e os retoques estão lá | |
+| 25 | Depois do 24: mudar algo no Archicad, enviar e atualizar | atualiza a folha que já lá estava, sem a colocar de novo nem perder retoques | |
+| 26 | Exportar um PDF com o Graphic Sync fechado e abri-lo só depois | dá pela mudança sozinho e diz que há alterações | |
+| 27 | Desligar o computador com decisões por tomar | no dia seguinte continuam lá, por decidir | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.

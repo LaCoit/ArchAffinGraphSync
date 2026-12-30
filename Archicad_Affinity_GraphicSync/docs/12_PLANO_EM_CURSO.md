@@ -69,3 +69,12 @@ Regras:
 | 3 | A estudar: em conjunto com o conector de IA do próprio Affinity (beta), que mexe no documento |
 
 Ponto de partida: `engine/graphicsync/cli.py` já tem `status`, `changes` e `compare` com `--json`; o `.exe` ainda não os expõe e não tem consola, o que é preciso resolver para o MCP local.
+
+## Fechar tudo e retomar o trabalho noutro dia (por fazer)
+Objetivo pedido pelo utilizador em 30-12-2026, para tratar mais tarde: guardar, fechar tudo, desligar o computador e, noutro dia, continuar onde estava. O programa tem de saber em que ponto ficou cada projeto e dizê-lo.
+
+1. Provar o ciclo completo (testes 24 a 27 de `13_TESTES_POR_FAZER.md`), primeiro neste PC e depois no Windows do utilizador, também em CMYK e com mais de um projeto.
+2. Experimentar os casos difíceis: fechar com um envio ou uma atualização a meio, desligar sem fechar o programa, `.af` por guardar, `.af` ou pasta mudados de sítio.
+3. Ver se a janela chega para retomar. Hoje mostra o estado de cada folha; não mostra o último passo feito nem quando. A decidir com o utilizador: um resumo ao abrir ("ficou aqui; falta isto") por projeto.
+
+Já se sabe (TESTED no Affinity, Wine): as marcas das folhas mantêm-se ao guardar e reabrir o `.af`. O ciclo inteiro, com o computador desligado pelo meio, não foi provado.
