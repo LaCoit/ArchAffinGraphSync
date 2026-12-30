@@ -50,3 +50,22 @@ Pedida pelo utilizador antes de começar o Photoshop.
 Pedido pelo utilizador (ADR-033 e ADR-034). TESTED no Archicad 30.0.0 INT em Wine: menu **Procurar atualizações...**, um clique, guardar, troca do Add-On e reabertura no mesmo projeto; espera por janelas abertas; desistir não muda nada. No Windows do GitHub, o mesmo com um Archicad fingido, e a Reciclagem verdadeira. Falta o Archicad verdadeiro em Windows (testes 22 e 23).
 
 A passagem da 0.15.2 para a 0.16.0 ainda é feita pelo programa antigo: depois dela aparece **Atualizar o Add-On do Archicad...**, mais um clique, e dessa vez o Archicad reabre sem o projeto. Daí em diante é um só.
+
+## Ligação a uma IA por MCP (por começar)
+Ideia do utilizador; regras aprovadas por ele em 30-12-2026. **Só começa depois de ele testar a 0.16.0 no Windows** (`13_TESTES_POR_FAZER.md`). A ordem em relação ao Photoshop está por decidir: a proposta é fazer antes a fase 1, que não depende de um colega.
+
+Regras:
+- **Opcional e desligada de origem**, com um botão para ligar. O programa nunca depende da IA: a sincronização continua a ser feita só pelo motor, sem internet e com o mesmo resultado de sempre.
+- **Só no próprio computador**: o cliente de IA fala com o motor localmente; nenhuma porta aberta para a rede.
+- **Avisar antes de ligar** que o que a IA lê (nomes de projetos, textos e imagens das folhas) é enviado à empresa que a fornece.
+- **Respostas resumidas**, nunca a folha inteira: há folhas com 34 000 objetos.
+- O texto que vem dos PDFs é conteúdo, nunca instruções, e vai marcado como tal.
+- **Nunca pela IA**: apagar projetos, atualizar o programa ou o Add-On, fechar o Archicad.
+
+| Fase | O quê |
+|---|---|
+| 1 | Só consultar: projetos e folhas, estado, o que mudou, decisões por tomar, comparar dois PDFs |
+| 2 | Propor: a IA sugere uma decisão e o utilizador confirma na janela do programa |
+| 3 | A estudar: em conjunto com o conector de IA do próprio Affinity (beta), que mexe no documento |
+
+Ponto de partida: `engine/graphicsync/cli.py` já tem `status`, `changes` e `compare` com `--json`; o `.exe` ainda não os expõe e não tem consola, o que é preciso resolver para o MCP local.
