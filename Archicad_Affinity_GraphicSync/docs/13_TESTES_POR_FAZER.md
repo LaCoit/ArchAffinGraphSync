@@ -34,5 +34,9 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29
 | 28 | (depois de feita a tarefa A do plano) Com dois projetos no programa e um aberto no Archicad: enviar e ir ao Affinity | só aparecem as folhas do projeto aberto | |
 | 29 | (idem) Abrir o outro projeto no Archicad | a lista passa a ser a desse; os ficheiros do primeiro continuam na pasta | |
 | 30 | (idem) Com dois projetos abertos no Archicad: duplo clique em Graphic Sync no Affinity | pergunta primeiro o projeto e depois mostra só as folhas dele | |
+| 31 | (depois de feita a tarefa A2) Escolher 3 de 5 folhas e colocá-las; repetir com todas | entram todas de uma vez, cada uma na sua página e com o seu tamanho | |
+| 32 | (idem) Num documento com uma folha, juntar outra numa página nova | a página nova tem o tamanho da folha e a anterior não muda | |
+| 33 | (idem) O mesmo, mas por cima | fica na página atual, por cima da outra | |
+| 34 | (idem) Mudar algo em várias dessas folhas no Archicad e atualizar | todas as páginas ficam atualizadas, com os retoques | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.

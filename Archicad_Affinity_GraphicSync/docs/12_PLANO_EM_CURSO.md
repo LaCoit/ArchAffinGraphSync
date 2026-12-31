@@ -8,6 +8,7 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 | | O quê | Estado |
 |---|---|---|
 | A | **Erro:** o Affinity mostra folhas de outros projetos. Mostrar só as do projeto aberto no Archicad; com vários abertos, escolher primeiro o projeto | por fazer, à espera do aval; ver "Só o projeto aberto no Archicad" |
+| A2 | Colocar várias folhas de uma vez, e escolher entre pôr por cima ou criar uma página nova | por fazer, junto com A; ver "Várias folhas e páginas novas" |
 | B | Fechar tudo, desligar e retomar o trabalho noutro dia | por fazer; ver "Fechar tudo e retomar" |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
 | D | Ligação a uma IA por MCP, fase 1 (só consultar) | só depois de C; ver a secção |
@@ -108,3 +109,27 @@ A decidir com o utilizador quando avançar:
 - Archicad fechado: mostrar o último projeto usado, ou todos? (proposta: o último, com "Mostrar todos")
 - "Mostrar todos" na mesma lista de projetos, para chegar a um que não esteja aberto? (proposta: sim)
 - Projetos só com PDFs adicionados à mão, sem Add-On: não se sabe de que `.pln` são. (proposta: ocultos com o Archicad aberto, mas acessíveis em "Mostrar todos")
+
+## Várias folhas e páginas novas (por fazer, na mesma fase que "Só o projeto aberto no Archicad")
+Pedido pelo utilizador em 31-12-2026.
+
+**1. Escolher várias folhas de uma vez.** Hoje só se coloca uma por execução. Percurso pretendido, logo na primeira janela: projeto → folhas (uma, algumas ou **todas**) → colocar tudo de uma vez.
+
+**2. Escolher onde entra uma folha nova.** Hoje, num documento que já tem folhas, a nova fica por cima da que lá está. Isso continua a ser possível, mas passa a haver escolha:
+- **Numa página nova**, criada com as dimensões dessa folha;
+- **Por cima**, na página atual, como agora.
+
+As duas opções valem para o documento novo e para o que já tem folhas ("Colocar também").
+
+**Visto no SDK do Affinity (existe; falta provar no 3.3.4):** `addPages`, `setSpreadSizeWithAnchor` (tamanho de cada página) e `addCheckBox` (caixas de seleção). **Visto no código:** `firstPlacement` e `update`, em `affinity/graphicsync.js`, usam uma lista em que só se escolhe uma folha.
+
+A provar e a ter em conta:
+- páginas de tamanhos diferentes no mesmo documento (A3 e A1, por exemplo), e documentos com páginas lado a lado;
+- fundo e cor (CMYK) certos em cada página nova; atualizar depois todas as páginas de uma vez;
+- muitas folhas: a janela tem de caber no ecrã, e uma folha grande demora minutos a colocar (4 min 30 s para 16 713 objetos, em Wine). Dizer antes o que vai demorar;
+- se uma falhar a meio, as outras não se podem perder, e o utilizador tem de saber quais entraram;
+- anular (Ctrl+Z) depois de colocar várias.
+
+A decidir com o utilizador quando avançar:
+- o que vem escolhido de início (proposta: **página nova**, porque nunca tapa trabalho feito);
+- ao colocar várias, uma página para cada folha (proposta: sim), pela ordem do Archicad.
