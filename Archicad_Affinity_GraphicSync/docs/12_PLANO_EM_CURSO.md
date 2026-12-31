@@ -133,3 +133,4 @@ A provar e a ter em conta:
 Decidido pelo utilizador em 31-12-2026:
 - o que vem escolhido de início é **página nova**;
 - ao colocar várias, **uma página para cada folha**, pela ordem do Archicad.
+- **As duas opções têm de continuar sempre disponíveis** (reafirmado em 31-12-2026): página nova e **por cima**. Nenhuma mudança pode retirar o "por cima".
