@@ -38,6 +38,23 @@ def is_archicad_30(program):
     return re.search(r"[\\/]a[^\\/]*30[^\\/]*[\\/]archicad\.exe$", str(program), re.IGNORECASE) is not None
 
 
+def _plain(path):
+    return str(path).replace("\\", "/").rstrip("/").casefold()
+
+
+def belongs(folder, pln):
+    """A pasta é a deste .pln? O Add-On deixou lá escrito de qual é (projetos antigos: só o nome do ficheiro)."""
+    try:
+        lines = (Path(folder) / "addon-project-id.txt").read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    if len(lines) < 3 or not lines[2].strip():
+        return False
+    owner, pln = _plain(lines[2].strip()), _plain(pln)
+    beside = pln.rsplit("/", 1)
+    return owner == pln or "/" not in owner and owner == beside[-1] and _plain(folder) == f"{beside[0]}/graphicsync"
+
+
 def running(hub):
     """[{pid, program, project}] dos Archicad 30 abertos."""
     known, alive = states(hub), {}

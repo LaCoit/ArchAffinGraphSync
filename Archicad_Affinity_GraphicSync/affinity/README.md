@@ -20,7 +20,7 @@ Só se importa uma vez: o que fica na Biblioteca é um carregador, e o código a
 
 1. Na janela do Graphic Sync, **Adicionar PDF...** (uma vez por folha). Deixar o programa aberto.
 2. No Affinity: **duplo clique** em *Graphic Sync*, na Biblioteca de scripts.
-3. Documento ainda sem folhas: escolher a folha e **OK**. O script cria um documento com o tamanho dela, em RGB ou CMYK, ou coloca-a no que estiver aberto.
+3. Documento ainda sem folhas: escolher o projeto (só se houver dúvida), pôr o visto nas folhas e **OK**. Cada folha entra numa página nova com o tamanho dela, ou por cima na página atual; o documento novo é em RGB ou CMYK. Só se propõe o projeto aberto no Archicad.
 4. Documento já com folhas: o script verifica logo se o PDF mudou, mostra o resumo e **OK** atualiza. Guardar o documento.
 
 Para atualizar basta exportar o PDF por cima e repetir o passo 2.
@@ -29,7 +29,8 @@ Para atualizar basta exportar o PDF por cima e repetir o passo 2.
 |---|---|
 | Atualizar | Atualiza todas as instâncias do documento |
 | Ver primeiro o que muda (imagem) | Abre a folha noutro separador, com as alterações marcadas a cores. Não altera nada |
-| Colocar também: *folha* | Cria uma instância nova dessa folha, numa camada própria |
+| Colocar folhas de *projeto*... | Uma, várias ou todas; cada uma numa página nova, ou por cima na atual |
+| Colocar folhas de outro projeto, num documento novo... | Um documento só tem folhas de um projeto |
 | Pôr/Tirar o fundo branco: *folha* | Mostra, esconde ou cria a camada **Fundo** dessa folha |
 | Acertar para impressão (pretos e imagens) | Só aparece se houver folhas colocadas quando o documento ainda não era CMYK, ou por uma versão anterior à 0.15.2 (ver abaixo) |
 | Registar cópia (da seleção) | Só aparece se houver cópias feitas à mão: dá-lhes identidade própria |

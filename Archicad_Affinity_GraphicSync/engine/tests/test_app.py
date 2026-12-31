@@ -69,6 +69,15 @@ class WindowTests(unittest.TestCase):
             only_one.send([update.ALL])  # o programa novo continua com o Add-On
             self.assertTrue(wait(lambda: "Add-On do Archicad instalado" in log()), log())
         self.assertEqual((steps, window.updating, window.old_addons), (["fechar", "trocar", "abrir"], False, []))
+        service = window.worker.service
+        with mock.patch.object(service, "look_at_archicad", return_value=False):
+            service.waiting = ["Outro"]  # aberto no Archicad um projeto ainda sem folhas: não se mostram as dos outros
+            self.assertTrue(wait(lambda: not window.rows and window.filtered.winfo_ismapped()), log())
+            window.all.set(True)
+            self.assertTrue(wait(lambda: window.rows), log())
+            window.all.set(False)
+            service.waiting = []
+            self.assertTrue(wait(lambda: window.rows and not window.filtered.winfo_ismapped()), log())
         window.help()
         window.projects()
         with mock.patch("graphicsync.service.recycle", lambda folder: folder.rename(home / "reciclagem")):

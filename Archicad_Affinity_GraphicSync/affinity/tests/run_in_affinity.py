@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -21,6 +22,7 @@ from affinity_mcp import Affinity  # noqa: E402
 from graphicsync import plan as planning  # noqa: E402
 from graphicsync import views as view_module  # noqa: E402
 from graphicsync.exchange import import_pdf  # noqa: E402
+from graphicsync.sources import Sources, signature  # noqa: E402
 from graphicsync.store import Project  # noqa: E402
 from tests import samples  # noqa: E402
 from tests.test_texts import words  # noqa: E402
@@ -118,6 +120,82 @@ return doc.path;"""
 NODE = """const doc = Document.current; const all = G.findContainers(doc);
 const find = (id, c = 0) => all[c].objects.find(o => o.tag.id === id).node;
 const at = (x, y) => Transform.createTranslate(x * doc.dpi / 25.4, y * doc.dpi / 25.4);"""
+
+
+PAGES = """const doc = Document.current;
+return doc.spreads.toArray().map(spread => {
+    const box = spread.getSpreadExtents(false, false, false);
+    const sheets = G.findContainers(doc).filter(c => { let n = c.node; while (n.parent && !n.isSameNode(spread)) n = n.parent;
+        return n.isSameNode(spread); });
+    return { size: [box.width, box.height].map(v => Math.round(v * 25.4 / doc.dpi)), sheets: sheets.map(c => c.node.userDescription),
+        objects: sheets.map(c => c.objects.length) };
+});"""
+
+
+def pages(session):
+    """Várias folhas de uma vez: uma página para cada uma, ou por cima; depois atualizam-se todas."""
+    from graphicsync.service import Pulse, Service
+    hub = session.root.parent
+    service = Service(hub, report=lambda *_: None)
+    a3 = (1190.55, 841.89)
+    drawings = {"Planta": samples.plan("Cozinha"), "Corte": samples.plan("Sala", size=a3), "Alçado": samples.plan("Quarto")}
+    for name, data in drawings.items():
+        (hub / f"{name}.pdf").write_bytes(data)
+        service.add(hub / f"{name}.pdf")
+    (root,) = service.roots
+    windows = f"{session.windows.rsplit(chr(92), 1)[0]}\\{root.name}"
+    cards = [{**card, "project": windows} for card in service.layouts[root]]
+    stop = threading.Event()
+
+    def engine():
+        while not stop.wait(0.2):
+            service.step()
+
+    with Pulse(lambda: list(service.roots)):
+        thread = threading.Thread(target=engine, daemon=True)
+        thread.start()
+        try:
+            def place(target, chosen, **options):
+                return session.js(f"""const lines = G.placeSheets({target}, {json.dumps(chosen)}, {json.dumps(options)});
+                    const doc = Document.current;
+                    if (!doc.path) doc.saveAs(Application.userDesktopPath + '\\\\graphicsync-teste-{time.time_ns()}.af');
+                    return lines;""")
+            lines = place("null", cards, newPage=True)
+            found = session.js(PAGES)
+            sizes = {"Alçado": [297, 210], "Corte": [420, 297], "Planta": [297, 210]}
+            session.check("uma página para cada folha, com o tamanho dela e por ordem", lines[0].startswith("3 de 3")
+                          and [(p["sheets"], p["size"]) for p in found] == [([c["name"]], sizes[c["name"]]) for c in cards],
+                          f"{lines[:4]} {found}")
+            count = [p["objects"][0] for p in found]
+            place("Document.current", cards[1:2], newPage=True)
+            found = session.js(PAGES)
+            session.check("mais uma, numa página nova", len(found) == 4 and found[3]["size"] == sizes[cards[1]["name"]]
+                          and found[3]["objects"] == [count[1]], str(found))
+            place("Document.current", cards[:1], newPage=False)
+            after = session.js(PAGES)
+            session.check("por cima, na página atual", len(after) == 4 and sum(len(p["sheets"]) for p in after) == 5, str(after))
+            session.js(CLOSE_TESTS)
+            lines = place("null", cards, newPage=True, press=True)
+            press_found = session.js(PAGES)
+            session.check("o mesmo num documento novo em CMYK", lines[0].startswith("3 de 3") and [p["size"] for p in press_found]
+                          == [sizes[c["name"]] for c in cards] and session.js("return G.isPress(Document.current);"), str(press_found))
+            session.js(CLOSE_TESTS)
+            lines = place("null", cards, newPage=True)
+            place("Document.current", cards[1:2], newPage=True)
+            place("Document.current", cards[:1], newPage=False)
+            for name, data in drawings.items():
+                (hub / f"{name}.pdf").write_bytes(samples.plan(f"Novo {name}", size=a3 if name == "Corte" else samples.A4))
+            limit = time.monotonic() + 30
+            while time.monotonic() < limit and not all(Sources(root).find(n)["seen"] == list(signature(hub / f"{n}.pdf")) for n in drawings):
+                time.sleep(0.5)
+            texts = session.js(f"""const doc = Document.current;
+                const answer = G.requestPlan(doc, {json.dumps(windows)}, []).plan;
+                G.applyPlan(doc, answer, {json.dumps(windows)});
+                return G.findContainers(doc).map(c => c.objects.filter(o => o.node.isTextNode).map(o => o.node.text).join(' '));""")
+            session.check("atualizar chega a todas as páginas", len(texts) == 5 and all("Novo" in t for t in texts), str(texts))
+        finally:
+            stop.set()
+            thread.join()
 
 
 def image_difference(data, jpeg):
@@ -831,14 +909,14 @@ def real(session, pdf, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--keep", action="store_true", help="deixa os documentos de teste abertos")
-    parser.add_argument("--only", choices=("cycle", "texts", "moved", "views", "guards", "exchange", "pictures", "press", "stress"))
+    parser.add_argument("--only", choices=("cycle", "texts", "moved", "views", "guards", "exchange", "pictures", "press", "pages", "stress"))
     parser.add_argument("--pdf", type=Path, help="testa só este PDF, publicado pelo Archicad (uma página)")
     parser.add_argument("--revision", type=Path, help="com --pdf: o mesmo Layout publicado depois de uma alteração")
     parser.add_argument("--desktop", type=Path, default=Path.home() / "Desktop",
                         help="Área de Trabalho do Affinity, vista daqui (em Wine fica dentro do prefixo)")
     args = parser.parse_args()
     failures = 0
-    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("views", views), ("guards", guards), ("exchange", exchange), ("pictures", pictures), ("press", press), ("stress", stress)]
+    tests = [("cycle", run), ("texts", texts), ("moved", moved), ("views", views), ("guards", guards), ("exchange", exchange), ("pictures", pictures), ("press", press), ("pages", pages), ("stress", stress)]
     if args.pdf:
         tests = [("real", lambda s: real(s, args.pdf, args.revision))]
     for name, test in tests:

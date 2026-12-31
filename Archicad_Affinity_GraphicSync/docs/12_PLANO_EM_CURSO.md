@@ -7,9 +7,9 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 
 | | O quê | Estado |
 |---|---|---|
-| A | **Erro:** o Affinity mostra folhas de outros projetos. Mostrar só as do projeto aberto no Archicad; com vários abertos, escolher primeiro o projeto | por fazer, à espera do aval; ver "Só o projeto aberto no Archicad" |
-| A2 | Colocar várias folhas de uma vez, e escolher entre pôr por cima ou criar uma página nova | por fazer, junto com A; ver "Várias folhas e páginas novas" |
-| B | Fechar tudo, desligar e retomar o trabalho noutro dia | por fazer; ver "Fechar tudo e retomar" |
+| A | **Erro:** o Affinity mostra folhas de outros projetos. Mostrar só as do projeto aberto no Archicad; com vários abertos, escolher primeiro o projeto | feito em 31-12-2026 (ADR-035), por publicar; falta provar com o Archicad verdadeiro (testes 28 a 30) |
+| A2 | Colocar várias folhas de uma vez, e escolher entre pôr por cima ou criar uma página nova | feito em 31-12-2026, por publicar (testes 31 a 34) |
+| B | Fechar tudo, desligar e retomar o trabalho noutro dia | feito em 31-12-2026: resumo ao abrir; falta o ciclo real com o PC desligado (testes 24 a 27) |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
 | D | Ligação a uma IA por MCP, fase 1 (só consultar) | só depois de C; ver a secção |
 | E | Photoshop: dois PDFs de ensaio, "antes" e "depois", para um colega | por começar; ver a secção |

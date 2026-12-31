@@ -98,6 +98,17 @@ test('com vários projetos, a lista diz de qual é cada folha', () => {
     assert.deepEqual(sheetNames([casa, { ...casa, project: 'C:\\Users\\X\\GraphicSync\\Loja', id: '' }]), ['Casa: A.01 Planta', 'Loja: Planta']);
 });
 
+test('só os projetos abertos no Archicad', () => {
+    const card = name => ({ guid: name, name });
+    const data = { filtered: true, waiting: ['Nova'], projects: [
+        { folder: 'C:\\G\\Casa', name: 'Casa', current: true, layouts: [card('a'), card('b')] },
+        { folder: 'C:\\G\\Escola', current: false, layouts: [card('c')] },
+        { folder: 'C:\\G\\Vazio', current: true, layouts: [] }] };
+    const { all, open, waiting, filtered } = loaded.exports.projectChoices(data);
+    assert.deepEqual([all.map(p => p.name), open.map(p => p.name), waiting, filtered], [['Casa', 'Escola'], ['Casa'], ['Nova'], true]);
+    assert.equal(open[0].sheets[1].project, 'C:\\G\\Casa');
+});
+
 test('folha movida pelos objetos, e não objetos movidos um a um', () => {
     const still = [1, 0, 0, 0, 1, 0], text = [1, 0, 300, 0, 1, 80], shift = [2, 0, 40, 0, 2, -7];
     assert.ok(same(multiply(shift, invert(shift)), still));

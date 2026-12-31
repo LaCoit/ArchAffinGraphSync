@@ -5,6 +5,7 @@
     affinity/request.json        script -> motor: pedir um plano ou confirmar que foi aplicado
     affinity/reply.json          motor -> script, com o mesmo request_id
 """
+import re
 import shutil
 import traceback
 import uuid
@@ -23,9 +24,17 @@ FAILED = "job.failed.json"
 PASSING = ("project_busy", "file_unreadable", "file_error", "project_broken")
 
 
+def ordered(cards):
+    """Pela ordem dos IDs do Archicad (A.2 antes de A.10); os PDFs sem ID, pelo nome."""
+    def key(card):
+        text = f"{card['id'] or ''}\0{card['name']}".casefold()
+        return [(0, int(part)) if part.isdigit() else (1, part) for part in re.split(r"(\d+)", text)]
+    return sorted(cards, key=key)
+
+
 def write_layouts(project):
-    write_json(project.root / "affinity" / "layouts.json", {"layouts": [
-        layout_card(layout) for layout in project.manifest["layouts"] if layout["status"] not in ("removed", "orphaned")]})
+    write_json(project.root / "affinity" / "layouts.json", {"layouts": ordered(
+        layout_card(layout) for layout in project.manifest["layouts"] if layout["status"] not in ("removed", "orphaned"))})
 
 
 def layout_card(layout):

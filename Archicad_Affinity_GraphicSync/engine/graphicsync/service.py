@@ -20,15 +20,17 @@ import traceback
 from pathlib import Path
 
 from . import GraphicSyncError
-from . import bundle
+from . import archicad, bundle
 from . import plan as planning
-from .exchange import PASSING, answer_request, import_pdf, layout_card, pending_jobs, run_job, write_layouts
+from .exchange import PASSING, answer_request, import_pdf, layout_card, ordered, pending_jobs, run_job, write_layouts
 from .jobs import accept_ambiguous
 from .recycle import recycle
 from .sources import DAMAGED, Sources, layout_guid, refresh, signature
 from .store import Project, discard, read_json, write_json
 
 BEAT_SECONDS = 2
+ARCHICAD_SECONDS = 2  # de quanto em quanto se vê que projetos estão abertos
+LAST = "last.json"  # o último passo de cada projeto, para quem volta noutro dia
 CATALOGUE = "folhas.json"
 PDF, DOCUMENTS = "PDF", "Ficheiros Affinity"
 RETRY_SECONDS = 20  # um PDF ocupado: não vale a pena insistir a cada volta
@@ -106,6 +108,7 @@ class Service:
         self.hub.mkdir(parents=True, exist_ok=True)
         self.last_seen, self.problems, self.cache, self.refused, self.retry, self.names = {}, {}, {}, {}, {}, {}
         self.told = {}  # o que já se disse e continua por resolver
+        self.current, self.waiting, self.looked = [], [], 0.0
         self.layouts = self._known()  # as folhas de cada projeto, tal como se leram da última vez
         self.roots = list(self.layouts)
         for root in self.present():
@@ -115,7 +118,58 @@ class Service:
         except OSError as exc:
             self.report(f"Não foi possível atualizar o script do Affinity ({exc}). Feche e volte a abrir este programa.")
         with contextlib.suppress(OSError):
+            self.look_at_archicad()
             self.write_catalogue()
+
+    def look_at_archicad(self):
+        """`current`: pastas dos projetos abertos no Archicad; com ele fechado, as dos últimos que estiveram.
+        `waiting`: .pln abertos que ainda não enviaram folhas. Devolve se mudou."""
+        self.looked = time.monotonic()
+        try:
+            opened = [a["project"] for a in archicad.running(self.hub) if a["project"]]
+        except OSError:
+            return False
+        current, waiting = self.current, []
+        if opened:
+            current = []
+            for pln in opened:
+                found = [r for r in self.roots if archicad.belongs(r, pln)]
+                current += [r for r in found if r not in current]
+                if not found:
+                    waiting.append(Path(pln).stem)
+        changed = (current, waiting) != (self.current, self.waiting)
+        self.current, self.waiting = current, waiting
+        return changed
+
+    def shown(self, root):
+        """Falso para os projetos que se escondem por haver outro aberto no Archicad."""
+        return root in self.current if self.current or self.waiting else True
+
+    def _note(self, root, text):
+        with contextlib.suppress(OSError):
+            folder = root / ".graphicsync"
+            if folder.is_dir():
+                write_json(folder / LAST, {"time": time.time(), "text": text})
+
+    def summary(self):
+        """Onde ficou cada projeto à vista: o que se diz ao abrir."""
+        lines = []
+        for root in [r for r in self.present() if self.shown(r)]:
+            rows = self._guard(root, "ler", self._project_sheets, root) or []
+            if not rows:
+                continue
+            states = [r["state"] for r in rows]
+            todo = [f"{n} {text}" for n, text in (
+                (sum(s.startswith("Há alterações") for s in states), "por atualizar no Affinity"),
+                (sum(s.startswith("Pronta") for s in states), "por colocar"),
+                (sum(len(r["conflicts"]) for r in rows), "decisão(ões) por tomar"),
+                (sum(s.startswith(("PDF não", "Erro")) for s in states), "com problemas")) if n]
+            text = f"{self.project_name(root)}: {len(rows)} folha(s); " + (", ".join(todo) or "tudo em dia") + "."
+            with contextlib.suppress(Exception):
+                last = read_json(root / ".graphicsync" / LAST, "o último passo")
+                text += f" Último passo ({time.strftime('%d/%m %H:%M', time.localtime(last['time']))}): {last['text']}"
+            lines.append(text)
+        return lines
 
     def _adopt(self, root):
         Sources(root).adopt()
@@ -134,6 +188,7 @@ class Service:
         for attempt in range(10):
             try:
                 rows = read_json(path, "a lista de folhas")["projects"] if path.exists() else []
+                self.current = [Path(p["folder"]) for p in rows if p.get("current")]
                 return {Path(p["folder"]): p.get("layouts", []) for p in rows}
             except GraphicSyncError as exc:
                 if exc.code != "file_unreadable":
@@ -226,6 +281,7 @@ class Service:
             raise GraphicSyncError("path_missing", "Esse projeto já não está na lista.")
         ours = root.parent == self.hub or root.name == "GraphicSync"  # as que nós criámos; outra qualquer não é para apagar
         position = self.roots.index(root)
+        self.current = [r for r in self.current if r != root]
         self.roots.remove(root)  # antes de mexer na pasta: o sinal de vida não a pode voltar a criar
         try:
             if ours and root.is_dir():
@@ -260,25 +316,31 @@ class Service:
             self.report(f"  aviso: {warning}")
 
     def write_catalogue(self):
-        projects = []
         for root in self.roots:
             if (root / "graphicsync.manifest.json").exists():
                 self._guard(root, "ler", self._read_layouts, root)
-            projects.append({"folder": str(root), "layouts": self.layouts.get(root, [])})
-        write_json(self.hub / CATALOGUE, {"projects": projects})
+        self._save_catalogue()
+
+    def _save_catalogue(self):
+        projects = [{"folder": str(r), "name": self.project_name(r), "current": r in self.current,
+                     "layouts": self.layouts.get(r, [])} for r in self.roots]
+        write_json(self.hub / CATALOGUE, {"projects": projects, "filtered": bool(self.current or self.waiting),
+                                          "waiting": self.waiting})
         self.cache.clear()
 
     def _read_layouts(self, root):
         project, sources = Project(root).load(), Sources(root)
         hidden = {layout_guid(project.manifest["project_id"], r["name"]) for r in sources.rows if not r["path"]}
-        self.layouts[root] = [layout_card(row) for row in project.manifest["layouts"]
-                              if row["status"] not in ("removed", "orphaned") and row["source_layout_guid"] not in hidden]
+        self.layouts[root] = ordered(layout_card(row) for row in project.manifest["layouts"]
+                                     if row["status"] not in ("removed", "orphaned") and row["source_layout_guid"] not in hidden)
         write_layouts(project)
 
     # --- trabalho ----------------------------------------------------------------
 
     def step(self):
         """Uma volta: publicações do Add-On, pedidos do Affinity e PDFs exportados de novo."""
+        if time.monotonic() - self.looked >= ARCHICAD_SECONDS and self.look_at_archicad():
+            self._save_catalogue()
         for root in list(self.roots):
             self._guard(root, "publicação", self._jobs, root)
             self._guard(root, "pasta PDF", self._collect, root)
@@ -303,12 +365,16 @@ class Service:
             self.told.pop(job, None)
             self._tell(self.project_name(root), response)
             self.write_catalogue()
+            self._note(root, "folhas recebidas do Archicad.")
+            self.looked = 0.0  # um projeto novo passa já a ser o que se mostra
 
     def _answer(self, root):
         reply = answer_request(root)
         if reply:
             self.cache.pop(root, None)
             self._tell_reply(reply)
+            if reply.get("confirmed"):
+                self._note(root, "documento do Affinity atualizado.")
 
     def _watch(self, root):
         ready = []
@@ -339,6 +405,8 @@ class Service:
                 if response["errors"]:
                     continue  # vem nos avisos
                 changed = bool(response["changed_layouts"])
+                if changed:
+                    self._note(root, "PDF novo lido.")
                 self.report("  Lido. Execute o Graphic Sync no Affinity para atualizar." if changed else "  Sem alterações.")
             if not responses and not warnings and not again:
                 self.report("  Sem alterações.")

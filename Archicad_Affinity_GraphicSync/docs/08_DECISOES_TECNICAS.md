@@ -107,3 +107,6 @@ Cada compilação dá um ficheiro diferente, mesmo com o mesmo código. Por isso
 
 ## ADR-034 — Apagar um projeto é pô-lo na Reciclagem
 **Estado:** aceite, pedido pelo utilizador em 29-12-2026. A pasta do projeto também guarda os `.af`, que são trabalho do utilizador: por isso vai para a Reciclagem inteira, ou não vai nada (um ficheiro aberto impede tudo). Só se apagam pastas criadas pelo Graphic Sync, isto é, dentro de `<utilizador>/GraphicSync` ou com o nome `GraphicSync`; outra que tenha sido adicionada sai só da lista.
+
+## ADR-035 — O Archicad diz que projeto se mostra
+**Estado:** aceite, pedido pelo utilizador em 31-12-2026. O motor cruza o `.pln` que o Add-On diz estar aberto com o `addon-project-id.txt` de cada pasta. Só esse projeto é proposto; os outros ficam escondidos, com forma de os ver. Sem Archicad aberto fica o último; sem informação nenhuma (só PDFs, sem Add-On), veem-se todos. Um documento do Affinity continua a ser de um só projeto. As folhas colocam-se uma a uma, para uma falha não deitar fora as outras.

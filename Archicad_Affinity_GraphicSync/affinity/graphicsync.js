@@ -10,7 +10,7 @@ const { Application } = require('/application.js');
 const { Colour, ColourType } = require('/colours.js');
 const { AddChildNodesCommandBuilder, CompoundCommandBuilder, DocumentCommand, NodeChildType, NodeMoveType } = require('/commands.js');
 const { BlendMode } = require('/common.js');
-const { Dialog, DialogResult } = require('/dialog.js');
+const { Dialog, DialogResult, SpatialAnchor } = require('/dialog.js');
 const { Document, NewDocumentOptions } = require('/document.js');
 const { Environment } = require('/environment.js');
 const { BitmapFill, FillDescriptor, RasterExtendType, RasterResamplerType } = require('/fills.js');
@@ -1125,11 +1125,15 @@ function chooseProject() {
     return path.replace(/[\\/][^\\/]*$/, '');
 }
 
+/** folhas.json: os projetos que o motor conhece e os que estão abertos no Archicad. */
+function catalogue() {
+    const hub = hubFolder(Application.userDesktopPath, Environment.fileSystemRoots?.map(String)), path = hub && join(hub, 'folhas.json');
+    return path && reachable(path) ? readJson(path) : null;
+}
+
 /** Folhas que se podem colocar, cada uma com o seu projeto. null se o utilizador desistir. */
 function availableSheets(ask = true) {
-    const hub = hubFolder(Application.userDesktopPath, Environment.fileSystemRoots?.map(String)), path = hub && join(hub, 'folhas.json');
-    const sheets = path && reachable(path)
-        ? readJson(path).projects.flatMap(p => p.layouts.map(l => ({ ...l, project: p.folder }))) : [];
+    const sheets = catalogue()?.projects.flatMap(p => p.layouts.map(l => ({ ...l, project: p.folder }))) ?? [];
     if (sheets.length || !ask)
         return sheets;
     const project = chooseProject();
@@ -1232,25 +1236,93 @@ function newDocument(sheet, press = false) {
     return Document.create(options);
 }
 
-/** `background`: true ou false; sem valor, é branco só num documento novo, para não tapar o que já lá estiver. */
-function place(doc, sheet, background = !doc, press = false) {
-    reachable(join(sheet.project, 'graphicsync.manifest.json')); // um projeto do Add-On fica ao lado do .pln
-    if (Date.now() - lastBeat(sheet.project) > ENGINE_LOST_MS) // antes de criar um documento que ficaria vazio
-        throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
-    const target = doc ?? newDocument(sheet, press), answer = requestPlan(target, sheet.project, [sheet.guid])?.plan;
+const engineAlive = project => {
+    try {
+        return Date.now() - lastBeat(project) <= ENGINE_LOST_MS;
+    } catch { // pasta por autorizar
+        return false;
+    }
+};
+
+/** Coloca uma folha na página ativa. null se o utilizador desistir. */
+function place(doc, sheet, background) {
+    const answer = requestPlan(doc, sheet.project, [sheet.guid])?.plan;
     if (!answer)
         return null;
     // O plano também traz o que mudou nas folhas já colocadas; aqui só se pediu para colocar.
     const plan = { ...answer, instances: answer.instances.filter(i => i.action === 'create') };
-    const lines = carryOut(target, sheet.project, plan);
+    const lines = carryOut(doc, sheet.project, plan);
     const ids = plan.instances.map(i => i.destination_instance_id);
     try {
-        findContainers(target).filter(c => ids.includes(c.tag.id) && c.tag.layout === sheet.guid)
-            .forEach(c => keepingSpread(target, () => setBackground(target, c, sheet, background)));
+        findContainers(doc).filter(c => ids.includes(c.tag.id) && c.tag.layout === sheet.guid)
+            .forEach(c => keepingSpread(doc, () => setBackground(doc, c, sheet, background)));
     } catch (error) {
         lines.push(`A folha foi colocada, mas sem o fundo (${error.message}).`);
     }
     return [...lines, ...plan.warnings];
+}
+
+const emptyPage = doc => !doc.currentSpread.children.toArray().length;
+
+/** Deixa ativa uma página vazia com o tamanho da folha: a atual, se `reuse` e estiver vazia, ou uma nova no fim. */
+function pageFor(doc, sheet, reuse) {
+    if (!reuse || !emptyPage(doc)) {
+        const before = doc.spreads.toArray().length;
+        doc.addPages(doc.pageCount - 1, true, 1);
+        if (doc.spreads.toArray().length === before) {
+            doc.undo();
+            throw new Error('este documento tem páginas lado a lado; escolha "Por cima, nesta página"');
+        }
+        doc.executeCommand(DocumentCommand.createSetCurrentSpread(doc.spreads.toArray().at(-1)));
+    }
+    const [width, height] = [sheet.width_mm, sheet.height_mm].map(mm => mm * doc.dpi / 25.4);
+    const box = doc.currentSpread.getSpreadExtents(false, false, false);
+    if (Math.abs(box.width - width) > 1 || Math.abs(box.height - height) > 1)
+        doc.setSpreadSizeWithAnchor(doc.currentSpread, width, height, SpatialAnchor.TopLeft);
+}
+
+/**
+ * Coloca várias folhas, uma a uma: se uma falhar, as outras ficam. `doc` null: documento novo.
+ * `background` sem valor: branco numa página só dela, para não tapar o que já lá estiver.
+ */
+function placeSheets(doc, sheets, { newPage = true, background, press = false } = {}) {
+    for (const sheet of sheets) {
+        reachable(join(sheet.project, 'graphicsync.manifest.json')); // um projeto do Add-On fica ao lado do .pln
+        if (!engineAlive(sheet.project)) // antes de criar um documento que ficaria vazio
+            throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
+    }
+    const target = doc ?? newDocument(sheets[0], press), lines = new Set(), failed = [];
+    let placed = 0;
+    for (const [i, sheet] of sheets.entries()) {
+        const before = target.history.position;
+        const dropPage = () => { // a página que se criou para uma folha que não entrou
+            while (newPage && emptyPage(target) && target.history.position > before && target.history.canUndo)
+                target.undo();
+        };
+        try {
+            if (newPage)
+                pageFor(target, sheet, !i || emptyPage(target));
+            const answer = place(target, sheet, background ?? (newPage || !doc && !i));
+            if (!answer) {
+                dropPage();
+                break;
+            }
+            answer.forEach(line => lines.add(line));
+            placed++;
+        } catch (error) {
+            dropPage();
+            if (sheets.length === 1)
+                throw error;
+            failed.push(`${sheetName(sheet)}: ${error.message}`);
+            if (!error.code) { // não veio do motor: as seguintes falhavam da mesma maneira
+                failed.push(...sheets.slice(i + 1).map(s => `${sheetName(s)}: não se tentou`));
+                break;
+            }
+        }
+    }
+    if (sheets.length === 1)
+        return placed ? [...lines] : null;
+    return [`${placed} de ${sheets.length} folha(s) colocada(s).`, ...(failed.length ? ['Ficaram de fora:', ...failed] : []), ...lines];
 }
 
 /** Abre, em separadores próprios, a folha com as alterações marcadas. O documento não muda. */
@@ -1288,21 +1360,97 @@ function choose(lines, choices) {
     return dialog.runModal().equals(DialogResult.Ok) ? combos.map(c => c.selectedIndex) : null;
 }
 
-/** Documento sem nada do Graphic Sync: escolher a folha e colocá-la. */
-function firstPlacement(doc) {
-    const sheets = availableSheets();
-    if (!sheets)
-        return null;
-    if (!sheets.length)
-        throw new Error('esse projeto ainda não tem folhas. Adicione o PDF no programa Graphic Sync');
-    const choices = [{ label: 'Folha:', options: sheetNames(sheets) },
-        { label: 'Onde:', options: ['Num documento novo em RGB (ecrã)', 'Num documento novo em CMYK (impressão)', ...(doc ? ['Neste documento'] : [])] }];
-    choices.push({ label: 'Fundo:', options: [...(doc ? ['Automático (branco só num documento novo)'] : []), 'Branco', 'Transparente'] });
-    const chosen = choose([], choices);
+const folderName = folder => folder.split(/[\\/]/).filter(Boolean).pop();
+const samePlace = (a, b) => a.replace(/\//g, '\\').toLowerCase() === b.replace(/\//g, '\\').toLowerCase();
+
+/** `open`: os projetos abertos no Archicad que já têm folhas; `all`: todos os que as têm; `waiting`: abertos ainda sem folhas. */
+function projectChoices(data) {
+    const all = data.projects.filter(p => p.layouts.length)
+        .map(p => ({ folder: p.folder, name: p.name ?? folderName(p.folder), current: !!p.current,
+            sheets: p.layouts.map(l => ({ ...l, project: p.folder })) }));
+    return { all, open: all.filter(p => p.current), waiting: data.waiting ?? [], filtered: !!data.filtered };
+}
+
+/** Qual é o projeto em que se está a trabalhar. null se o utilizador desistir. `every`: pedido de ver todos. */
+function pickProject({ all, open, waiting, filtered }, every = false) {
+    if (!every && filtered && open.length === 1 && !waiting.length)
+        return open[0];
+    if (!filtered && all.length === 1)
+        return all[0];
+    const listed = !every && open.length ? open : all, more = listed !== all;
+    const lines = waiting.length ? [`Aberto no Archicad e ainda sem folhas: ${waiting.join(', ')}.`,
+        'Envie-as em Graphic Sync > Enviar folhas para o Affinity, ou escolha outro projeto.'] : [];
+    const first = lines.length ? ['(escolha um projeto)'] : [];
+    const options = [...first, ...listed.map(p => p.name), ...(more ? ['Mostrar todos os projetos...'] : [])];
+    const chosen = choose(lines, [{ label: 'Projeto:', options }]);
     if (!chosen)
         return null;
-    const background = doc ? [undefined, true, false][chosen[2]] : chosen[2] === 0;
-    return place(chosen[1] === 2 ? doc : null, sheets[chosen[0]], background, chosen[1] === 1);
+    const index = chosen[0] - first.length;
+    if (index < 0)
+        return pickProject({ all, open, waiting, filtered }, every);
+    return index < listed.length ? listed[index] : pickProject({ all, open, waiting, filtered }, true);
+}
+
+/** Folhas com visto. Devolve { sheets, newPage, background, press, here }, { other: true } ou null. */
+function sheetDialog(doc, project, { mustBeHere = false, canSwitch = false } = {}) {
+    const dialog = Dialog.create('Graphic Sync'), { sheets } = project;
+    // Em largura inteira, senão o Affinity corta os nomes (TESTED no 3.3.4). Muitas folhas: duas colunas, com as opções à parte.
+    const columns = sheets.length > 12 ? 2 : 1, rows = Math.ceil(sheets.length / columns), ticks = [];
+    dialog.initialWidth = columns > 1 ? 960 : 520;
+    const wide = item => {
+        item.isFullWidth = true;
+        return item;
+    };
+    let group = null;
+    for (let i = 0; i < columns; i++) {
+        group = dialog.addColumn().addGroup(i ? ' ' : `Folhas de ${project.name}`);
+        for (const sheet of sheets.slice(i * rows, (i + 1) * rows))
+            ticks.push(wide(group.addCheckBox(sheetName(sheet), sheets.length === 1)));
+    }
+    if (columns > 1)
+        group = dialog.addColumn().addGroup('');
+    const tickAll = sheets.length > 1 ? wide(group.addCheckBox(`Todas as ${sheets.length} folhas`, false)) : null;
+    const other = canSwitch ? wide(group.addCheckBox('Outro projeto...', false)) : null;
+    const list = (label, options) => wide(group.addComboBox(label, options, 0));
+    const where = mustBeHere ? null : list('Onde:',
+        ['Documento novo, RGB (ecrã)', 'Documento novo, CMYK (impressão)', ...(doc ? ['Neste documento'] : [])]);
+    const how = list('Cada folha:', ['Numa página nova', 'Por cima, nesta página']);
+    const fill = list('Fundo:', ['Automático', 'Branco', 'Transparente']);
+    if (!dialog.runModal().equals(DialogResult.Ok))
+        return null;
+    if (other?.value)
+        return { other: true };
+    const picked = sheets.filter((sheet, i) => tickAll?.value || ticks[i].value);
+    if (!picked.length) {
+        Application.alert('Ponha o visto em pelo menos uma folha.', 'Graphic Sync');
+        return sheetDialog(doc, project, { mustBeHere, canSwitch });
+    }
+    return { sheets: picked, newPage: how.selectedIndex === 0, background: [undefined, true, false][fill.selectedIndex],
+        here: mustBeHere || where.selectedIndex === 2, press: where?.selectedIndex === 1 };
+}
+
+/** Documento sem nada do Graphic Sync: escolher o projeto e as folhas, e colocá-las. */
+function firstPlacement(doc) {
+    let data = catalogue(), project = null;
+    let choices = data && projectChoices(data);
+    if (choices?.filtered && !choices.all.some(p => engineAlive(p.folder))) // o que está aberto no Archicad é o motor que o diz
+        throw new Error('o programa Graphic Sync não está aberto. Abra-o e execute o script outra vez');
+    if (!choices?.all.length) {
+        const folder = chooseProject();
+        if (!folder)
+            return null;
+        project = { folder, name: folderName(folder), sheets: sheetsOf(folder) };
+    }
+    for (let every = false; ; every = true) {
+        const found = project ?? pickProject(choices, every);
+        if (!found)
+            return null;
+        if (!found.sheets.length)
+            throw new Error('esse projeto ainda não tem folhas. Adicione o PDF no programa Graphic Sync');
+        const chosen = sheetDialog(doc, found, { canSwitch: !project && choices.all.length > 1 });
+        if (!chosen?.other)
+            return chosen && placeSheets(chosen.here ? doc : null, chosen.sheets, chosen);
+    }
 }
 
 /** Documento já ligado: vê logo o que mudou e propõe atualizar. */
@@ -1321,11 +1469,18 @@ function update(doc, project) {
             run: () => [`${fixInks(doc, inks)} objeto(s) acertados. Guarde o documento.`] });
     if (!actions.length)
         actions.push({ label: 'Fechar', run: () => null });
-    for (const sheet of sheetsOf(project))
-        actions.push({ label: `Colocar também: ${sheetName(sheet)}`, run: () => {
-            const chosen = choose([], [{ label: 'Fundo:', options: ['Transparente', 'Branco (tapa o que estiver por baixo)'] }]);
-            return chosen && place(doc, sheet, chosen[0] === 1);
+    const data = catalogue(), choices = data && projectChoices(data);
+    const mine = choices?.all.find(p => samePlace(p.folder, project))
+        ?? { folder: project, name: folderName(project), sheets: sheetsOf(project) };
+    const here = { ...mine, sheets: mine.sheets.map(s => ({ ...s, project })) };
+    const elsewhere = choices?.filtered && !mine.current;
+    if (here.sheets.length)
+        actions.push({ label: `Colocar folhas de ${here.name}...`, run: () => {
+            const chosen = sheetDialog(doc, here, { mustBeHere: true });
+            return chosen && placeSheets(doc, chosen.sheets, chosen);
         } });
+    if (choices && (elsewhere || choices.all.some(p => !samePlace(p.folder, project))))
+        actions.push({ label: 'Colocar folhas de outro projeto, num documento novo...', run: () => firstPlacement(null) });
     actions.push(...backgroundActions(doc, sheetsOf(project)));
     const ids = findContainers(doc).map(c => c.tag.id);
     if (new Set(ids).size < ids.length)
@@ -1336,7 +1491,8 @@ function update(doc, project) {
             return [`${registerCopies(doc, containers)} cópia(s) registada(s). Já podem ser atualizadas em separado.`];
         } });
     const stray = strayObjects(doc), quiet = !changes && !plan.conflicts.length && !plan.warnings.length;
-    const chosen = choose([...(quiet ? ['Está tudo em dia.'] : changes ? [] : ['Não há nada para atualizar.']), ...describePlan(plan).filter(Boolean),
+    const chosen = choose([...(elsewhere ? [`Este documento é do projeto ${mine.name}; no Archicad está aberto outro `
+        + `(${[...choices.open.map(p => p.name), ...choices.waiting].join(', ')}).`] : []), ...(quiet ? ['Está tudo em dia.'] : changes ? [] : ['Não há nada para atualizar.']), ...describePlan(plan).filter(Boolean),
         ...(black && isPress(doc) ? [`${black} objeto(s) têm o preto em quatro tintas: na impressão, as linhas finas e o texto podem sair esborratados.`] : []),
         ...(hidden ? [`${hidden} imagem(ns) do Archicad não se veem, porque o documento tem outro formato de cor.`] : []),
         ...(stray ? [`${stray} objeto(s) do Archicad estão fora da camada da folha: não são atualizados.`] : [])],
@@ -1366,5 +1522,5 @@ function main() {
 if (typeof GRAPHICSYNC_TEST === 'undefined')
     main();
 else
-    module.exports = { main, applyPlan, backgroundOf, commonShift, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fixInks, fontTraits, hash,
+    module.exports = { main, applyPlan, backgroundOf, pageFor, placeSheets, pickProject, projectChoices, requestPlan, sheetDialog, isPress, commonShift, changedProperties, describePlan, familyCandidates, findContainers, finishUndo, fixInks, fontTraits, hash,
         hubFolder, invert, multiply, newDocument, orderMoves, orderSteps, readState, registerCopies, same, setBackground, sheetNames, strayObjects, viewGroups, wrongInks };

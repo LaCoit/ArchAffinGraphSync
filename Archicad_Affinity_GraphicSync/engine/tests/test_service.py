@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from graphicsync.jobs import PROTOCOL
-from graphicsync import GraphicSyncError
+from graphicsync import GraphicSyncError, archicad
 from graphicsync.service import Pulse, Service
 from graphicsync.exchange import import_pdf
 from graphicsync.sources import Sources
@@ -415,6 +415,63 @@ class ServiceTests(ServiceCase):
             self.assertGreater(json.loads(beat.read_text())["time_ms"], 1_700_000_000_000)
         self.assertFalse(beat.exists())
 
+
+
+class OpenProjectTests(ServiceCase):
+    """Só o projeto aberto no Archicad, e retomar noutro dia."""
+
+    def project(self, name, pln):
+        root = self.service.new_project(name)
+        (root / "addon-project-id.txt").write_text(f"graphicsync-project 1\nID\n{pln}\n", encoding="utf-8")
+        return root
+
+    def opened(self, *plns):
+        apps = [{"pid": i, "program": "x", "project": p} for i, p in enumerate(plns)]
+        with mock.patch("graphicsync.archicad.running", return_value=apps):
+            self.service.looked = 0.0
+            self.service.step()
+        data = json.loads((self.home / "GraphicSync" / "folhas.json").read_text(encoding="utf-8"))
+        return [p["name"] for p in data["projects"] if p["current"]], data["filtered"], data["waiting"]
+
+    def test_only_the_open_project_is_offered_and_remembered(self):
+        casa = self.project("Casa", "C:\\Obras\\Casa.pln")
+        escola = self.project("Escola", "C:\\Obras\\Escola.pln")
+        self.assertEqual(self.opened(), ([], False, []), "sem Archicad nem histórico, veem-se todos")
+        self.assertEqual(self.opened("c:/obras/CASA.pln"), (["Casa"], True, []))
+        self.assertEqual((self.service.shown(casa), self.service.shown(escola)), (True, False))
+        self.assertEqual(self.opened(), (["Casa"], True, []), "com o Archicad fechado, fica o último")
+        self.service = self.start()  # no dia seguinte
+        self.assertEqual(self.service.current, [casa])
+        self.assertEqual(self.opened("C:/Obras/Casa.pln", "C:/Obras/Escola.pln"), (["Casa", "Escola"], True, []))
+        self.assertEqual(self.opened("C:/Obras/Nova.pln"), ([], True, ["Nova"]), "um projeto sem folhas não mostra as dos outros")
+        self.assertFalse(self.service.shown(casa))
+
+    def test_old_projects_beside_the_pln(self):
+        root = self.home / "Obra Antiga" / "GraphicSync"
+        root.mkdir(parents=True)
+        (root / "addon-project-id.txt").write_text("graphicsync-project 1\nID\nMoradia.pln\n", encoding="utf-8")
+        self.assertTrue(archicad.belongs(root, self.home / "Obra Antiga" / "Moradia.pln"))
+        self.assertFalse(archicad.belongs(root, self.home / "Outra" / "Moradia.pln"))
+        self.assertFalse(archicad.belongs(self.home, self.home / "Obra Antiga" / "Moradia.pln"))
+
+    def test_everything_is_still_there_another_day(self):
+        self.export("Cozinha")
+        self.service.add(self.pdf)
+        place = self.catalogue()[0]["layouts"][0]["guid"]
+        self.assertEqual(self.service.summary()[0], "Obra Nova: 1 folha(s); 1 por colocar.")
+        self.ask(action="plan", place=[place], state=self.document.state())
+        self.service.step()
+        reply = json.loads((self.root / "affinity" / "reply.json").read_text(encoding="utf-8"))
+        self.document.apply(reply["plan"])
+        self.ask(action="confirm", state=self.document.state())
+        self.service.step()
+        self.export("Sala de jantar")  # exportado com o programa fechado
+        self.service = self.start()
+        for _ in range(3):
+            self.service.step()
+        (line,) = self.service.summary()
+        self.assertIn("1 por atualizar no Affinity", line)
+        self.assertIn("Último passo", line)
 
 
 class DeleteProjectTests(ServiceCase):

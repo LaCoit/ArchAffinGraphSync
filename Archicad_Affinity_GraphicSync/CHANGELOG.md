@@ -169,3 +169,10 @@ Depois de abrir um projeto na 0.15.0, as versões anteriores já não o consegue
 - O Archicad só tem de fechar quando o Add-On muda mesmo, e não em cada versão do programa.
 - **Archicad... > Instalar** também fecha e reabre o Archicad.
 - Botão novo **Projetos...**: mostra todos os projetos, abre a pasta de cada um e permite **apagar um projeto**. A pasta vai para a Reciclagem, e antes o programa diz quantos ficheiros `.af` lá estão. O projeto do Archicad e os PDFs guardados noutras pastas não são tocados.
+
+## Por publicar
+- **Só o projeto aberto no Archicad.** O programa e o script do Affinity mostram as folhas desse projeto; as dos outros ficam escondidas, não apagadas. Com vários abertos, o script pergunta primeiro qual é. Com o Archicad fechado, fica o último. Corrige o erro em que entrava no Affinity uma folha de um projeto antigo.
+- **Várias folhas de uma vez**, com visto em cada uma ou em **Todas**.
+- **Uma página nova para cada folha**, com o tamanho dela (por defeito), ou por cima na página atual.
+- Ao abrir, o programa diz **onde ficou cada projeto**: o que falta colocar, atualizar ou decidir, e o último passo.
+- As folhas aparecem pela ordem dos IDs do Archicad.

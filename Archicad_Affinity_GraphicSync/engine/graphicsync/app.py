@@ -37,6 +37,7 @@ class Worker(threading.Thread):
         super().__init__(daemon=True)
         self.service, self.messages = service, messages
         self.tasks, self.sheets, self.busy, self.stopped = queue.Queue(), [], False, threading.Event()
+        self.ready, self.summary = False, []
 
     def do(self, function, *args):
         self.tasks.put((function, args))
@@ -54,6 +55,8 @@ class Worker(threading.Thread):
                 try:
                     function(*args)
                     self.sheets = self.service.sheets()
+                    if not self.ready:  # ao abrir: onde ficou cada projeto
+                        self.summary, self.ready = self.service.summary(), True
                 except (GraphicSyncError, OSError) as exc:
                     self.messages.put(str(getattr(exc, "message", exc)))
                 except Exception as exc:  # um erro inesperado não pode fechar o motor sem se ver
@@ -132,7 +135,12 @@ class Window:
         ttk.Button(bar, text="Affinity...", command=self.help).pack(side="right")
         ttk.Button(bar, text="Archicad...", command=self.archicad).pack(side="right", padx=(0, 6))
         ttk.Button(bar, text="Abrir pasta", command=self.open_folder).pack(side="right", padx=(0, 6))
-        self.newer = None
+        self.newer, self.summed = None, False
+        self.all = tk.BooleanVar(value=False)
+        self.filtered = ttk.Frame(root)
+        self.filtered_text = tk.StringVar()
+        ttk.Label(self.filtered, textvariable=self.filtered_text).pack(side="left")
+        ttk.Checkbutton(self.filtered, text="Mostrar todos os projetos", variable=self.all).pack(side="right")
         self.update_button = ttk.Button(root, command=self.update)
 
         frame = ttk.Frame(root)
@@ -192,7 +200,13 @@ class Window:
         while not self.messages.empty():
             message = self.messages.get()
             message() if callable(message) else self.write(message)
-        sheets = self.worker.sheets
+        every, service = self.worker.sheets, self.worker.service
+        sheets = every if self.all.get() else [r for r in every if service.shown(r["root"])]
+        self.filter_line(len(every) - len(sheets))
+        if not self.summed and self.worker.ready:
+            self.summed = True
+            for line in self.worker.summary:
+                self.write(line)
         view = [(str(r["root"]), r["name"], r["state"], str(r["pdf"])) for r in sheets]
         if view != self.shown:
             self.show(sheets, view)
@@ -215,6 +229,16 @@ class Window:
             waiting = sum(r["state"].startswith("Há alterações") for r in sheets)
             self.status.set(f"{waiting} folha(s) para atualizar no Affinity" if waiting else "Ligado. A vigiar os PDFs.")
         self.root.after(300, self.refresh, only_one)
+
+    def filter_line(self, hidden):
+        """Por baixo da lista: que projeto se está a ver, quando há outros escondidos."""
+        service = self.worker.service
+        if not (service.waiting or hidden or self.all.get() and (service.current or service.waiting)):
+            self.filtered.grid_remove()
+            return
+        names = [service.project_name(r) for r in service.current] + [f"{n} (ainda sem folhas enviadas)" for n in service.waiting]
+        self.filtered_text.set(f"Projeto no Archicad: {', '.join(names)}" + (f"  ·  {hidden} folha(s) de outros escondidas" if hidden else ""))
+        self.filtered.grid(row=5, sticky="ew", padx=14, pady=(0, 8))
 
     def slow(self):
         """Só mostra "A trabalhar" se durar: as voltas normais demoram milissegundos."""
