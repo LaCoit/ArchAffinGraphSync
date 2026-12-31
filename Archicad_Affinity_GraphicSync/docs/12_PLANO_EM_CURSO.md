@@ -2,6 +2,18 @@
 
 Ponto de retoma. Atualizar no fim de cada passo, com commit e push. Ramo: `exe`.
 
+## Lista de afazeres
+Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada aqui começa sem o aval dele. A ordem é uma proposta, exceto no que diz "só depois".
+
+| | O quê | Estado |
+|---|---|---|
+| A | **Erro:** o Affinity mostra folhas de outros projetos. Mostrar só as do projeto aberto no Archicad | por fazer, à espera do aval; ver "Só o projeto aberto no Archicad" |
+| B | Fechar tudo, desligar e retomar o trabalho noutro dia | por fazer; ver "Fechar tudo e retomar" |
+| C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
+| D | Ligação a uma IA por MCP, fase 1 (só consultar) | só depois de C; ver a secção |
+| E | Photoshop: dois PDFs de ensaio, "antes" e "depois", para um colega | por começar; ver a secção |
+
+## Fases já feitas
 Pedido (27-12-2026): menos ficheiros e menos passos. Ordem aprovada pelo utilizador.
 
 | Fase | O quê | Estado |
@@ -78,3 +90,19 @@ Objetivo pedido pelo utilizador em 30-12-2026, para tratar mais tarde: guardar, 
 3. Ver se a janela chega para retomar. Hoje mostra o estado de cada folha; não mostra o último passo feito nem quando. A decidir com o utilizador: um resumo ao abrir ("ficou aqui; falta isto") por projeto.
 
 Já se sabe (TESTED no Affinity, Wine): as marcas das folhas mantêm-se ao guardar e reabrir o `.af`. O ciclo inteiro, com o computador desligado pelo meio, não foi provado.
+
+## Só o projeto aberto no Archicad (por fazer)
+Problema encontrado pelo utilizador em 31-12-2026, no Windows (versão por confirmar): com um projeto aberto no Archicad, tentou levar as folhas dele para o Affinity e entrou uma página de um projeto antigo, de teste, que nem estava aberto.
+
+**O que ele quer:** o sentido é Archicad → Affinity. O programa vê que projeto está aberto no Archicad e filtra tudo por ele, sozinho. As folhas dos outros projetos ficam **ocultas, não apagadas**. O que se envia do Archicad é exatamente o que aparece no Affinity.
+
+**Visto no código (só leitura, nada mudado):** `availableSheets` em `affinity/graphicsync.js` junta as folhas de todos os projetos de `folhas.json`, sem olhar para o Archicad. Falta reproduzir o caso dele, para saber se foi só a lista misturada ou se há outro erro.
+
+**Já existe, desde a 0.16.0:** o Add-On escreve em `.archicad/<pid>.json` o `.pln` aberto, e cada pasta de projeto feita pelo Add-On diz de que `.pln` é (`addon-project-id.txt`). Falta o motor cruzar os dois e filtrar o `folhas.json` e a janela.
+
+**Regra que não muda:** as folhas já colocadas num documento continuam a atualizar-se pelo projeto delas, mesmo que o Archicad tenha outro aberto.
+
+A decidir com o utilizador quando avançar:
+- Archicad fechado: mostrar o último projeto usado, ou todos? (proposta: o último, com "Mostrar todos")
+- Dois Archicads abertos: as folhas dos dois, com o nome do projeto? (proposta: sim)
+- Projetos só com PDFs adicionados à mão, sem Add-On: não se sabe de que `.pln` são. (proposta: ocultos com o Archicad aberto, mas acessíveis em "Mostrar todos")

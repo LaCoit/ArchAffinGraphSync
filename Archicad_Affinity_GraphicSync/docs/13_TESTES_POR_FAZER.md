@@ -31,5 +31,7 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29
 | 25 | Depois do 24: mudar algo no Archicad, enviar e atualizar | atualiza a folha que já lá estava, sem a colocar de novo nem perder retoques | |
 | 26 | Exportar um PDF com o Graphic Sync fechado e abri-lo só depois | dá pela mudança sozinho e diz que há alterações | |
 | 27 | Desligar o computador com decisões por tomar | no dia seguinte continuam lá, por decidir | |
+| 28 | (depois de feita a tarefa A do plano) Com dois projetos no programa e um aberto no Archicad: enviar e ir ao Affinity | só aparecem as folhas do projeto aberto | |
+| 29 | (idem) Abrir o outro projeto no Archicad | a lista passa a ser a desse; os ficheiros do primeiro continuam na pasta | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.
