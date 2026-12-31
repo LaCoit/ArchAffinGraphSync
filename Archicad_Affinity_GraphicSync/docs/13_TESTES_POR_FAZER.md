@@ -33,5 +33,6 @@ Para o utilizador, com cópias de projetos. Marcar com a data e a versão. Em 29
 | 27 | Desligar o computador com decisões por tomar | no dia seguinte continuam lá, por decidir | |
 | 28 | (depois de feita a tarefa A do plano) Com dois projetos no programa e um aberto no Archicad: enviar e ir ao Affinity | só aparecem as folhas do projeto aberto | |
 | 29 | (idem) Abrir o outro projeto no Archicad | a lista passa a ser a desse; os ficheiros do primeiro continuam na pasta | |
+| 30 | (idem) Com dois projetos abertos no Archicad: duplo clique em Graphic Sync no Affinity | pergunta primeiro o projeto e depois mostra só as folhas dele | |
 
 O teste 10 não se consegue fazer em Wine: o Affinity fica preso ao fechar e não grava as definições.
