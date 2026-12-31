@@ -130,6 +130,6 @@ A provar e a ter em conta:
 - se uma falhar a meio, as outras não se podem perder, e o utilizador tem de saber quais entraram;
 - anular (Ctrl+Z) depois de colocar várias.
 
-A decidir com o utilizador quando avançar:
-- o que vem escolhido de início (proposta: **página nova**, porque nunca tapa trabalho feito);
-- ao colocar várias, uma página para cada folha (proposta: sim), pela ordem do Archicad.
+Decidido pelo utilizador em 31-12-2026:
+- o que vem escolhido de início é **página nova**;
+- ao colocar várias, **uma página para cada folha**, pela ordem do Archicad.
