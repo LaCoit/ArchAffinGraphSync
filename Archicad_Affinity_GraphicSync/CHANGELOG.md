@@ -179,3 +179,6 @@ Depois de abrir um projeto na 0.15.0, as versões anteriores já não o consegue
 
 ## 0.18.0 — 01-01-2027
 - **Janela do progresso**, sempre por cima: enquanto as folhas entram no Affinity (folha, percentagem, objetos e tempo) e enquanto o programa lê o que o Archicad enviou. No fim diz **Pronto**.
+
+## Por publicar
+- Folhas muito grandes: o script deixa de passar listas inteiras de uma vez (possível causa de **Maximum call stack size exceeded**).

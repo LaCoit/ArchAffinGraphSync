@@ -172,3 +172,5 @@ Relato: em 2 folhas acabadas de importar, **sem alterações**, apareceu "193 ob
 
 ## Peso dos ficheiros (01-01-2027)
 No Affinity, tramas e linhas vêm partidas em muitos objetos e há duplicados; o utilizador já não conseguiu imprimir PDFs na gráfica por serem demasiado grandes. Ideias: juntar linhas partidas, retirar duplicados exatos, simplificar tramas (um objeto ou imagem), opção "leve" para trabalhar; no fim, PDF com toda a qualidade e mesmo assim limpo. Medir primeiro com uma folha real do utilizador. Testar em CMYK.
+
+**Erro visto no Windows (01-01-2027, captura):** "Nada foi alterado no documento. Maximum call stack size exceeded", ao colocar folhas. Não reproduzido: o limite de argumentos medido pela porta MCP fica entre 100 000 e 200 000, e uma folha de 12 000 objetos distintos já demora mais de 2 minutos em Wine. Retiradas as chamadas `push(...lista)` por precaução. Falta a linha exata (Janela > Scripts > Console de log).

@@ -193,6 +193,12 @@ function executeAll(doc, commands) {
 
 // --- leitura ---------------------------------------------------------------------------
 
+/** `into.push(...items)` rebenta a pilha do Affinity com listas muito grandes; isto não. */
+function append(into, items) {
+    for (const item of items)
+        into.push(item);
+}
+
 const matrixOf = transform => Array.from({ length: 6 }, (_, i) => transform.data[i]);
 
 function readFill(descriptor) {
@@ -604,9 +610,10 @@ function updateCommands(factory, node, operation, applied, shift) {
         applied.transform = multiply(applied.transform, matrixOf(delta));
         commands.push(DocumentCommand.createTransform(selection, whole.multiply(delta).multiply(whole.inverted)));
     }
-    if (geometry && !isText)
-        commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)),
-            ...windingCommands(doc, node, operation.rule, geometry.commands.filter(([op]) => op === 'M').length, null));
+    if (geometry && !isText) {
+        commands.push(DocumentCommand.createSetCurves(node.curvesInterface, factory.curves(geometry.commands)));
+        append(commands, windingCommands(doc, node, operation.rule, geometry.commands.filter(([op]) => op === 'M').length, null));
+    }
     if ('text.content' in set) {
         // O texto novo herda a última formatação aplicada no Affinity, mesmo a de outro texto (TESTED
         // no 3.3.4): repõe-se a que este tinha.
@@ -621,7 +628,7 @@ function updateCommands(factory, node, operation, applied, shift) {
             ? DocumentCommand.createFormatText(selection, StoryDelta.createBrushFill(factory.fill(set.fill)))
             : DocumentCommand.createSetBrushFill(selection, factory.fill(set.fill)));
         if (!isText)
-            commands.push(...windingCommands(doc, node, set.fill?.rule, undefined, null));
+            append(commands, windingCommands(doc, node, set.fill?.rule, undefined, null));
     }
     if ('stroke' in set) {
         commands.push(DocumentCommand.createSetLineStyleDescriptor(selection, factory.line(set.stroke)));
@@ -699,7 +706,7 @@ function createObjects(factory, entry, container, nodes, created, shifts) {
         const added = [];
         for (let at = 0; at < run.length; at += factory.chunk) {
             const part = run.slice(at, at + factory.chunk);
-            added.push(...addNodes(doc, part.map(o => factory.definition(o.source)), group ? group.node : container));
+            append(added, addNodes(doc, part.map(o => factory.definition(o.source)), group ? group.node : container));
             factory.advance(part.length);
         }
         // Nascem na posição da página; se a folha ou a vista foi movida, vão ter com ela.
@@ -710,7 +717,7 @@ function createObjects(factory, entry, container, nodes, created, shifts) {
         run.forEach((operation, i) => {
             nodes.set(operation.object_id, { node: added[i] });
             if (operation.source.type !== 'text')
-                winding.push(...windingCommands(doc, added[i], operation.source.fill?.rule));
+                append(winding, windingCommands(doc, added[i], operation.source.fill?.rule));
         });
         if (!fresh)
             executeAll(doc, run.flatMap((operation, i) => {
@@ -801,7 +808,7 @@ function applyInstance(factory, plan, entry, { container, nodes }, project) {
     // 4. Criar tudo de uma vez e só mover os que não ficam no fim.
     const created = operations('create');
     if (created.length)
-        tags.push(...createObjects(factory, entry, container, nodes, created, shifts));
+        append(tags, createObjects(factory, entry, container, nodes, created, shifts));
     const groups = viewGroups(container);
     for (const view of entry.views ?? []) { // nome novo no Archicad, se o utilizador não lhe tiver dado outro
         const group = groups.get(view.id);
