@@ -12,6 +12,7 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 | **G** | **Progresso da importação:** saber se ainda está a trabalhar, em que folha vai e quanto falta | feito em 01-01-2027 (ADR-036), por publicar; falta ver no Windows |
 | B | Fechar tudo, desligar e retomar o trabalho noutro dia | feito em 31-12-2026: resumo ao abrir; falta o ciclo real com o PC desligado (testes 24 a 27) |
 | **H** | **Falha relatada:** colocar 2 folhas de uma vez não integrou as duas | por verificar (relatado em 01-01-2027); **primeiro a ver quando houver aval** |
+| I | Atualizar o documento no Affinity ao exportar no Archicad (sem temporizador) | por fazer, à espera do aval; ver H primeiro (pedido em 01-01-2027) |
 | F | Escolher o DPI (150, 300 ou 600) ao colocar, na janela do script, junto de RGB/CMYK; 300 por defeito | por fazer, à espera do aval (pedido em 01-01-2027) |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
 | D | Ligação a uma IA por MCP, fase 1 (só consultar) | só depois de C; ver a secção |
@@ -157,3 +158,9 @@ Medir primeiro que partes demoram (a espera depois de o script acabar é do pró
 ## Várias folhas de uma vez (01-01-2027)
 Relato do utilizador, no Windows: marcou 2 folhas no início (documento ainda sem folhas) e não entraram as duas; talvez uma tenha dado sinal. Não sabe se o Affinity ainda estava a processar, se voltou a correr o script ou a gravação interferiu. Passou a colocar uma a uma.
 Por verificar: versão usada (a janela do progresso só existe desde a 0.18.0); reproduzir pelas janelas reais com documento novo, RGB e CMYK, e folhas pesadas; o que acontece se o script correr de novo ou se gravar a meio. Até agora só foi testado com folhas leves e pelo teste automático.
+
+## Atualizar ao exportar (01-01-2027)
+Só quando o utilizador exporta no Archicad; **nunca** de tempos a tempos (recusou o temporizador). O script manual fica como está.
+Ideia: o motor, ao receber a publicação, manda o Affinity correr a atualização pela porta local do servidor MCP do Affinity (a que `affinity/tests/affinity_mcp.py` usa; ligada pelo utilizador nas definições). Não há IA nem nada sai do PC; não é a tarefa D.
+Regras: desligado por defeito; só folhas já no documento; com conflitos não aplica e avisa; Affinity fechado: fica para a atualização manual; usar a janela do progresso. Avisar que a porta aberta serve qualquer programa local.
+Por provar: no Windows; se o Affinity pede confirmação; documento errado à frente; utilizador a meio de um desenho.
