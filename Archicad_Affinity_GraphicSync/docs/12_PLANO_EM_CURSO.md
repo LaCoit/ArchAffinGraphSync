@@ -15,6 +15,7 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 | I | Atualizar o documento no Affinity ao exportar no Archicad (sem temporizador) | por fazer, à espera do aval; ver H primeiro (pedido em 01-01-2027) |
 | J | Analisar o que sai do Archicad: controlar o que entra e o que não, sem duplicados; avisos de "objetos por resolver" logo na importação | por fazer, à espera do aval; ver com H (pedido em 01-01-2027) |
 | K | Ficheiros mais leves no Affinity e no PDF final, sem perder qualidade | por fazer, à espera do aval (pedido em 01-01-2027) |
+| L | Camadas e fundo mais simples | **a estudar / a decidir** (pedido em 01-01-2027); não é para fazer sem decisão |
 | F | Escolher o DPI (150, 300 ou 600) ao colocar, na janela do script, junto de RGB/CMYK; 300 por defeito | por fazer, à espera do aval (pedido em 01-01-2027) |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
 | D | Ligação a uma IA por MCP, fase 1 (só consultar) | só depois de C; ver a secção |
@@ -174,3 +175,8 @@ Relato: em 2 folhas acabadas de importar, **sem alterações**, apareceu "193 ob
 No Affinity, tramas e linhas vêm partidas em muitos objetos e há duplicados; o utilizador já não conseguiu imprimir PDFs na gráfica por serem demasiado grandes. Ideias: juntar linhas partidas, retirar duplicados exatos, simplificar tramas (um objeto ou imagem), opção "leve" para trabalhar; no fim, PDF com toda a qualidade e mesmo assim limpo. Medir primeiro com uma folha real do utilizador. Testar em CMYK.
 
 **Erro visto no Windows (01-01-2027, captura):** "Nada foi alterado no documento. Maximum call stack size exceeded", ao colocar folhas. Não reproduzido: o limite de argumentos medido pela porta MCP fica entre 100 000 e 200 000, e uma folha de 12 000 objetos distintos já demora mais de 2 minutos em Wine. Retiradas as chamadas `push(...lista)` por precaução. Falta a linha exata (Janela > Scripts > Console de log).
+
+## Camadas e fundo — A ESTUDAR / A DECIDIR (01-01-2027)
+Relato: num documento com fundo branco próprio há dois brancos (o dele e o "Fundo" da folha) e pôr coisas por baixo dos desenhos é complicado.
+Hoje já se pode: "Tirar o fundo branco: <folha>" na lista Ação, ou colocar com Fundo "Transparente".
+Ideias, **ainda sem decisão do utilizador**: (1) em documento já com fundo, a folha vir transparente; (2) camada vazia "Por baixo" dentro de cada folha, atrás dos desenhos, que a atualização não toca.
