@@ -13,6 +13,8 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 | B | Fechar tudo, desligar e retomar o trabalho noutro dia | feito em 31-12-2026: resumo ao abrir; falta o ciclo real com o PC desligado (testes 24 a 27) |
 | **H** | **Falha relatada:** colocar 2 folhas de uma vez não integrou as duas | por verificar (relatado em 01-01-2027); **primeiro a ver quando houver aval** |
 | I | Atualizar o documento no Affinity ao exportar no Archicad (sem temporizador) | por fazer, à espera do aval; ver H primeiro (pedido em 01-01-2027) |
+| J | Analisar o que sai do Archicad: controlar o que entra e o que não, sem duplicados; avisos de "objetos por resolver" logo na importação | por fazer, à espera do aval; ver com H (pedido em 01-01-2027) |
+| K | Ficheiros mais leves no Affinity e no PDF final, sem perder qualidade | por fazer, à espera do aval (pedido em 01-01-2027) |
 | F | Escolher o DPI (150, 300 ou 600) ao colocar, na janela do script, junto de RGB/CMYK; 300 por defeito | por fazer, à espera do aval (pedido em 01-01-2027) |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
 | D | Ligação a uma IA por MCP, fase 1 (só consultar) | só depois de C; ver a secção |
@@ -164,3 +166,9 @@ Só quando o utilizador exporta no Archicad; **nunca** de tempos a tempos (recus
 Ideia: o motor, ao receber a publicação, manda o Affinity correr a atualização pela porta local do servidor MCP do Affinity (a que `affinity/tests/affinity_mcp.py` usa; ligada pelo utilizador nas definições). Não há IA nem nada sai do PC; não é a tarefa D.
 Regras: desligado por defeito; só folhas já no documento; com conflitos não aplica e avisa; Affinity fechado: fica para a atualização manual; usar a janela do progresso. Avisar que a porta aberta serve qualquer programa local.
 Por provar: no Windows; se o Affinity pede confirmação; documento errado à frente; utilizador a meio de um desenho.
+
+## O que sai do Archicad (01-01-2027)
+Relato: em 2 folhas acabadas de importar, **sem alterações**, apareceu "193 objetos por resolver ficaram como estavam" (número dado como exemplo). Suspeita por confirmar: a folha foi publicada outra vez e objetos repetidos ou sobrepostos não se conseguem emparelhar (`engine/graphicsync/matching.py`). Rever também como os Layouts são publicados e dar mais controlo sobre o que sai.
+
+## Peso dos ficheiros (01-01-2027)
+No Affinity, tramas e linhas vêm partidas em muitos objetos e há duplicados; o utilizador já não conseguiu imprimir PDFs na gráfica por serem demasiado grandes. Ideias: juntar linhas partidas, retirar duplicados exatos, simplificar tramas (um objeto ou imagem), opção "leve" para trabalhar; no fim, PDF com toda a qualidade e mesmo assim limpo. Medir primeiro com uma folha real do utilizador. Testar em CMYK.
