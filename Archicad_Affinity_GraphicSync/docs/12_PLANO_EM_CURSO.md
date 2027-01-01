@@ -9,6 +9,7 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 |---|---|---|
 | A | **Erro:** o Affinity mostra folhas de outros projetos. Mostrar só as do projeto aberto no Archicad; com vários abertos, escolher primeiro o projeto | feito em 31-12-2026 (ADR-035), por publicar; falta provar com o Archicad verdadeiro (testes 28 a 30) |
 | A2 | Colocar várias folhas de uma vez, e escolher entre pôr por cima ou criar uma página nova | feito em 31-12-2026, por publicar (testes 31 a 34) |
+| **G** | **Progresso da importação:** saber se ainda está a trabalhar, em que folha vai e quanto falta | por fazer, à espera do aval; **mais importante que F** (pedido em 01-01-2027) |
 | B | Fechar tudo, desligar e retomar o trabalho noutro dia | feito em 31-12-2026: resumo ao abrir; falta o ciclo real com o PC desligado (testes 24 a 27) |
 | F | Escolher o DPI (150, 300 ou 600) ao colocar, na janela do script, junto de RGB/CMYK; 300 por defeito | por fazer, à espera do aval (pedido em 01-01-2027) |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
@@ -139,3 +140,15 @@ Decidido pelo utilizador em 31-12-2026:
 ## Resolução (01-01-2027)
 Hoje o documento novo é sempre criado a 300 DPI (`newDocument`, em `affinity/graphicsync.js`). A escolha é só para documentos novos; mudar o DPI depois, no Affinity, já é suportado. Testar em RGB e CMYK, com folhas grandes a 600.
 Por estudar, sem promessa: a resolução das imagens que o Archicad mete no PDF (opções do Publisher Set); ver se o Add-On a consegue controlar.
+
+## Progresso da importação (01-01-2027)
+O utilizador importa "às cegas": não sabe se o Add-On ou o motor ainda estão a trabalhar. Pediu barra ou percentagem, de preferência dentro do Affinity.
+
+Visto no SDK do Affinity: só há janelas modais (`runModal`), que param o script; não se encontrou barra de progresso. **A confirmar** com um ensaio antes de o dar por impossível (também se o Affinity redesenha a página enquanto o script corre).
+
+Proposta:
+1. Janela pequena do Graphic Sync, **sempre por cima do Affinity**: fase, "folha 2 de 5", barra e percentagem, e no fim "Pronto". O script escreve o progresso num ficheiro (`affinity/progress.json`) entre folhas e a cada grupo de objetos; o motor lê-o. Documentar em `specs/affinity-exchange.md`.
+2. No Affinity, antes de começar: quantas folhas e quanto deve demorar.
+3. No envio do Archicad, a mesma janela: "a ler a folha 3 de 5".
+
+Medir primeiro que partes demoram (a espera depois de o script acabar é do próprio Affinity e pode não se conseguir medir).
