@@ -10,6 +10,7 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 | A | **Erro:** o Affinity mostra folhas de outros projetos. Mostrar só as do projeto aberto no Archicad; com vários abertos, escolher primeiro o projeto | feito em 31-12-2026 (ADR-035), por publicar; falta provar com o Archicad verdadeiro (testes 28 a 30) |
 | A2 | Colocar várias folhas de uma vez, e escolher entre pôr por cima ou criar uma página nova | feito em 31-12-2026, por publicar (testes 31 a 34) |
 | B | Fechar tudo, desligar e retomar o trabalho noutro dia | feito em 31-12-2026: resumo ao abrir; falta o ciclo real com o PC desligado (testes 24 a 27) |
+| F | Escolher o DPI (150, 300 ou 600) ao colocar, na janela do script, junto de RGB/CMYK; 300 por defeito | por fazer, à espera do aval (pedido em 01-01-2027) |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |
 | D | Ligação a uma IA por MCP, fase 1 (só consultar) | só depois de C; ver a secção |
 | E | Photoshop: dois PDFs de ensaio, "antes" e "depois", para um colega | por começar; ver a secção |
@@ -134,3 +135,7 @@ Decidido pelo utilizador em 31-12-2026:
 - o que vem escolhido de início é **página nova**;
 - ao colocar várias, **uma página para cada folha**, pela ordem do Archicad.
 - **As duas opções têm de continuar sempre disponíveis** (reafirmado em 31-12-2026): página nova e **por cima**. Nenhuma mudança pode retirar o "por cima".
+
+## Resolução (01-01-2027)
+Hoje o documento novo é sempre criado a 300 DPI (`newDocument`, em `affinity/graphicsync.js`). A escolha é só para documentos novos; mudar o DPI depois, no Affinity, já é suportado. Testar em RGB e CMYK, com folhas grandes a 600.
+Por estudar, sem promessa: a resolução das imagens que o Archicad mete no PDF (opções do Publisher Set); ver se o Add-On a consegue controlar.
