@@ -177,5 +177,5 @@ Depois de abrir um projeto na 0.15.0, as versões anteriores já não o consegue
 - Ao abrir, o programa diz **onde ficou cada projeto**: o que falta colocar, atualizar ou decidir, e o último passo.
 - As folhas aparecem pela ordem dos IDs do Archicad.
 
-## Por publicar
+## 0.18.0 — 01-01-2027
 - **Janela do progresso**, sempre por cima: enquanto as folhas entram no Affinity (folha, percentagem, objetos e tempo) e enquanto o programa lê o que o Archicad enviou. No fim diz **Pronto**.
