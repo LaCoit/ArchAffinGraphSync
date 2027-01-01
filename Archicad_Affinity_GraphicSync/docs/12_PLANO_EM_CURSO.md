@@ -9,7 +9,7 @@ Quando o utilizador perguntar "o que há para fazer?", mostrar esta lista. Nada 
 |---|---|---|
 | A | **Erro:** o Affinity mostra folhas de outros projetos. Mostrar só as do projeto aberto no Archicad; com vários abertos, escolher primeiro o projeto | feito em 31-12-2026 (ADR-035), por publicar; falta provar com o Archicad verdadeiro (testes 28 a 30) |
 | A2 | Colocar várias folhas de uma vez, e escolher entre pôr por cima ou criar uma página nova | feito em 31-12-2026, por publicar (testes 31 a 34) |
-| **G** | **Progresso da importação:** saber se ainda está a trabalhar, em que folha vai e quanto falta | por fazer, à espera do aval; **mais importante que F** (pedido em 01-01-2027) |
+| **G** | **Progresso da importação:** saber se ainda está a trabalhar, em que folha vai e quanto falta | feito em 01-01-2027 (ADR-036), por publicar; falta ver no Windows |
 | B | Fechar tudo, desligar e retomar o trabalho noutro dia | feito em 31-12-2026: resumo ao abrir; falta o ciclo real com o PC desligado (testes 24 a 27) |
 | F | Escolher o DPI (150, 300 ou 600) ao colocar, na janela do script, junto de RGB/CMYK; 300 por defeito | por fazer, à espera do aval (pedido em 01-01-2027) |
 | C | Testes do utilizador no Windows | `13_TESTES_POR_FAZER.md` |

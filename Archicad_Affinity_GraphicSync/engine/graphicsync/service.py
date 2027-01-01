@@ -109,6 +109,7 @@ class Service:
         self.last_seen, self.problems, self.cache, self.refused, self.retry, self.names = {}, {}, {}, {}, {}, {}
         self.told = {}  # o que já se disse e continua por resolver
         self.current, self.waiting, self.looked = [], [], 0.0
+        self.reading = None  # a publicação do Archicad que se está a ler, para a janela do progresso
         self.layouts = self._known()  # as folhas de cada projeto, tal como se leram da última vez
         self.roots = list(self.layouts)
         for root in self.present():
@@ -354,14 +355,19 @@ class Service:
                 return  # as seguintes esperam: são mais recentes e têm de ficar por cima
             if job not in self.told:
                 self.report("A ler a publicação do Archicad...")
+            def reading(sheet, total, name):
+                self.reading = {"step": "read", "sheet": sheet, "total": total, "name": name, "changed": time.time()}
             try:
-                response = run_job(job)
+                response = run_job(job, reading)
             except GraphicSyncError as exc:
                 if exc.code not in PASSING:
                     raise
                 self.retry[job] = time.monotonic() + RETRY_SECONDS
                 self._tell_once(job, f"{self.project_name(root)}: {exc.message} A publicação do Archicad fica à espera.")
                 return
+            finally:
+                if self.reading:
+                    self.reading = {"step": "done", "total": self.reading["total"], "changed": time.time()}
             self.told.pop(job, None)
             self._tell(self.project_name(root), response)
             self.write_catalogue()

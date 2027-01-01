@@ -47,7 +47,7 @@ def staged_file(staging, name):
     return path
 
 
-def process_job(job_path):
+def process_job(job_path, progress=None):
     """Valida, compara e aceita os PDFs de um job. Repetir o mesmo job não tem efeito."""
     job = read_json(job_path, "o job")
     if job.get("protocol_version") != PROTOCOL:
@@ -87,8 +87,10 @@ def process_job(job_path):
             "protocol_version": PROTOCOL, "job_id": job["job_id"], "status": "success",
             "changed_layouts": [], "unchanged_layouts": [], "failed_layouts": [], "warnings": [], "errors": [],
         }
-        for layout in job["published_layouts"]:
+        for number, layout in enumerate(job["published_layouts"], 1):
             guid = layout["source_layout_guid"]
+            if progress:
+                progress(number, len(job["published_layouts"]), str(layout.get("source_layout_name") or ""))
             try:
                 data = staged_file(staging, layout["output_file"])
                 if data.stat().st_size > MAX_PDF_BYTES:

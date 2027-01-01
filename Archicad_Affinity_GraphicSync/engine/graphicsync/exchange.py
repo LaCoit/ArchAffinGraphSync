@@ -58,13 +58,13 @@ def broken_project(root):
     return None
 
 
-def run_job(path):
+def run_job(path, progress=None):
     """Processa um job e arruma o staging. Um job falhado fica lá, marcado, para se poder ver porquê."""
     path = Path(path)
     staging = path.parent
     root = staging.parent.parent
     try:
-        response = process_job(path)
+        response = process_job(path, progress)
         errors = response["errors"]
         if response["status"] == "failed":
             if all(e["code"] in PASSING for e in errors):

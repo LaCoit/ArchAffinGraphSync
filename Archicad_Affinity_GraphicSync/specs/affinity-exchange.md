@@ -8,6 +8,10 @@ O SDK do Affinity não lança processos e a rede exige outra permissão; a troca
 
 A janela junta os de todos os projetos em `<utilizador>/GraphicSync/folhas.json`: `{ "projects": [{ "folder", "name", "current", "layouts" }], "filtered", "waiting" }`. `current`: o projeto está aberto no Archicad ou, com este fechado, foi o último a estar. `filtered`: há essa informação, e só se propõem os `current`. `waiting`: nomes dos `.pln` abertos que ainda não enviaram folhas. As folhas vêm pela ordem dos IDs do Archicad. O script encontra esse ficheiro a partir de `Application.userDesktopPath`.
 
+## `progress.json` (script)
+
+`{ "time_ms", "sheet", "total", "name", "step", "done", "of", "placed" }`, em `<projeto>/affinity`. `step`: `plan`, `apply` (com `done` de `of` objetos), `confirm`, `done` (com `placed`) ou `failed`. Serve só para a janela do progresso do programa: se não se conseguir escrever, a importação continua.
+
 ## `motor.json` (motor)
 
 `{ "time_ms" }`, reescrito de 2 em 2 segundos enquanto o motor está aberto, mesmo a meio de um trabalho longo.

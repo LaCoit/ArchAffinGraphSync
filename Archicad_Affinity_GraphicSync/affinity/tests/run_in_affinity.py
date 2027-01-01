@@ -162,6 +162,8 @@ def pages(session):
                     return lines;""")
             lines = place("null", cards, newPage=True)
             found = session.js(PAGES)
+            told = json.loads((root / "affinity" / "progress.json").read_text(encoding="utf-8"))
+            session.check("o progresso diz que acabou", (told["step"], told["placed"], told["total"], told["sheet"]) == ("done", 3, 3, 3), str(told))
             sizes = {"Alçado": [297, 210], "Corte": [420, 297], "Planta": [297, 210]}
             session.check("uma página para cada folha, com o tamanho dela e por ordem", lines[0].startswith("3 de 3")
                           and [(p["sheets"], p["size"]) for p in found] == [([c["name"]], sizes[c["name"]]) for c in cards],

@@ -11,7 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import GraphicSyncError, __version__, archicad, bundle, update
+from . import GraphicSyncError, __version__, archicad, bundle, progress, update
 from .service import PDF, Pulse, Service, default_hub
 from .store import discard, read_json, write_json
 
@@ -136,6 +136,7 @@ class Window:
         ttk.Button(bar, text="Archicad...", command=self.archicad).pack(side="right", padx=(0, 6))
         ttk.Button(bar, text="Abrir pasta", command=self.open_folder).pack(side="right", padx=(0, 6))
         self.newer, self.summed = None, False
+        self.started, self.progress_window, self.dismissed = time.time(), None, 0.0
         self.all = tk.BooleanVar(value=False)
         self.filtered = ttk.Frame(root)
         self.filtered_text = tk.StringVar()
@@ -208,6 +209,7 @@ class Window:
             for line in self.worker.summary:
                 self.write(line)
         view = [(str(r["root"]), r["name"], r["state"], str(r["pdf"])) for r in sheets]
+        self.show_progress()
         if view != self.shown:
             self.show(sheets, view)
         if (self.newer or self.old_addons) and not self.updating:
@@ -229,6 +231,49 @@ class Window:
             waiting = sum(r["state"].startswith("Há alterações") for r in sheets)
             self.status.set(f"{waiting} folha(s) para atualizar no Affinity" if waiting else "Ligado. A vigiar os PDFs.")
         self.root.after(300, self.refresh, only_one)
+
+    def show_progress(self):
+        """Janela pequena, sempre por cima do Affinity e do Archicad, enquanto alguma coisa está a entrar ou a ser lida."""
+        service, now = self.worker.service, time.time()
+        found = [row for row in (progress.latest(list(service.roots), self.started), service.reading) if row]
+        row = max(found, key=lambda r: r["changed"], default=None)
+        if row:
+            text, detail, part, over = progress.describe(row)
+            if now - row["changed"] > (progress.SHOWN_AFTER_DONE if over else progress.GIVE_UP) or self.dismissed and not over:
+                row = None
+            if not row or over:
+                self.dismissed = 0.0
+        if not row:
+            if self.progress_window:
+                self.progress_window.destroy()
+                self.progress_window = None
+            return
+        if not self.progress_window:
+            self.progress_window = window = self.tk.Toplevel(self.root, padx=16, pady=12)
+            window.title("Graphic Sync")
+            window.attributes("-topmost", True)
+            window.resizable(False, False)
+            window.geometry(f"440x150+{window.winfo_screenwidth() - 470}+60")
+            window.protocol("WM_DELETE_WINDOW", self.dismiss_progress)
+            self.progress_text, self.progress_detail = self.tk.StringVar(), self.tk.StringVar()
+            self.ttk.Label(window, textvariable=self.progress_text, font=("Segoe UI", 11, "bold")).pack(anchor="w")
+            self.progress_bar = self.ttk.Progressbar(window, maximum=100, length=408)
+            self.progress_bar.pack(fill="x", pady=8)
+            self.ttk.Label(window, textvariable=self.progress_detail, wraplength=408, justify="left").pack(anchor="w")
+            self.progress_since = now
+        if over:
+            clock = ""
+        else:  # o relógio a andar mostra que não parou, mesmo quando a barra espera pelo Affinity
+            minutes, seconds = divmod(int(now - self.progress_since), 60)
+            clock = f"  ·  há {minutes}:{seconds:02d}"
+        self.progress_text.set(f"{text}  ({part:.0%}){clock}" if not over else text)
+        self.progress_bar["value"] = 100 * part
+        self.progress_detail.set(detail)
+
+    def dismiss_progress(self):
+        self.dismissed = 1.0  # fechada pelo utilizador: não volta nesta importação
+        self.progress_window.destroy()
+        self.progress_window = None
 
     def filter_line(self, hidden):
         """Por baixo da lista: que projeto se está a ver, quando há outros escondidos."""

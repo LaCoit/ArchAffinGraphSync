@@ -110,3 +110,6 @@ Cada compilação dá um ficheiro diferente, mesmo com o mesmo código. Por isso
 
 ## ADR-035 — O Archicad diz que projeto se mostra
 **Estado:** aceite, pedido pelo utilizador em 31-12-2026. O motor cruza o `.pln` que o Add-On diz estar aberto com o `addon-project-id.txt` de cada pasta. Só esse projeto é proposto; os outros ficam escondidos, com forma de os ver. Sem Archicad aberto fica o último; sem informação nenhuma (só PDFs, sem Add-On), veem-se todos. Um documento do Affinity continua a ser de um só projeto. As folhas colocam-se uma a uma, para uma falha não deitar fora as outras.
+
+## ADR-036 — O progresso é mostrado pelo programa, não pelo Affinity
+**Estado:** aceite, 01-01-2027. O SDK do Affinity só tem janelas modais, que param o script. O script escreve `progress.json` entre passos e o programa mostra-o numa janela sempre por cima. Os objetos criam-se em bocados (pelo menos 500, no máximo uns 20) para a percentagem avançar; a ordem não muda. O tempo que o Affinity leva depois de o script acabar não se mede, e a janela diz isso.

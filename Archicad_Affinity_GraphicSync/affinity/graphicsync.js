@@ -575,6 +575,18 @@ function addNodes(doc, definitions, target) {
     return nodes;
 }
 
+// --- progresso ---------------------------------------------------------------------------------
+
+/** A folha em que se vai, para a janela do programa: o Affinity não deixa um script desenhar uma barra sem parar. */
+let running = { sheet: 1, total: 1, name: '' };
+
+function progress(project, step, more = {}) {
+    try {
+        writeJson(join(project, 'affinity\\progress.json'), { time_ms: Date.now(), ...running, step, ...more });
+    } catch { // é só informação: nunca pode estragar a importação
+    }
+}
+
 // --- aplicação do plano --------------------------------------------------------------------
 
 function updateCommands(factory, node, operation, applied, shift) {
@@ -683,7 +695,13 @@ function createObjects(factory, entry, container, nodes, created, shifts) {
         const group = view && groups.get(view.id), inside = group && [...group.holds];
         if (group && !fresh && !inside.length) // ficou vazio: volta ao lugar que a vista tem agora
             executeAll(doc, settle(group.node, run[0], view));
-        const added = addNodes(doc, run.map(o => factory.definition(o.source)), group ? group.node : container);
+        // Aos bocados, para se ver que avança; ficam pela mesma ordem.
+        const added = [];
+        for (let at = 0; at < run.length; at += factory.chunk) {
+            const part = run.slice(at, at + factory.chunk);
+            added.push(...addNodes(doc, part.map(o => factory.definition(o.source)), group ? group.node : container));
+            factory.advance(part.length);
+        }
         // Nascem na posição da página; se a folha ou a vista foi movida, vão ter com ela.
         const shift = joins ? shifts.ofView(view.id) : shifts.ofView(null);
         const outer = added[0].transformInterface.domainTransform.multiply(asTransform(shift ?? IDENTITY));
@@ -956,6 +974,11 @@ function applyPlan(doc, plan, project = plan.project_directory) {
     if (plan.document_uuid !== doc.persistentUuid)
         throw new Error('o plano é de outro documento');
     const factory = new Factory(doc), containers = findContainers(doc);
+    const of = plan.instances.reduce((sum, i) => sum + i.operations.filter(o => o.op === 'create' || o.op === 'update').length, 0);
+    let done = 0;
+    factory.chunk = Math.max(500, Math.ceil(of / 20));
+    factory.advance = count => progress(project, 'apply', { done: done += count, of });
+    factory.advance(0);
     keepingSpread(doc, () => {
         const before = touched;
         try {
@@ -964,7 +987,9 @@ function applyPlan(doc, plan, project = plan.project_directory) {
             const opened = plan.instances.map(entry => openInstance(doc, plan, entry, containers));
             const tags = plan.instances.map((entry, i) => {
                 factory.images = join(project, entry.images.replace(/\//g, '\\'));
-                return applyInstance(factory, plan, entry, opened[i], project);
+                const tagged = applyInstance(factory, plan, entry, opened[i], project);
+                factory.advance(entry.operations.filter(o => o.op === 'update').length);
+                return tagged;
             });
             tags.forEach((commands, i) => {
                 goToSpreadOf(doc, opened[i].container);
@@ -1214,6 +1239,7 @@ function requestPlan(doc, project, place, action = 'plan') {
 /** Aplica um plano já aceite pelo utilizador e regista-o no motor. Devolve o que lhe dizer. */
 function carryOut(doc, project, plan) {
     const warnings = applyPlan(doc, plan, project);
+    progress(project, 'confirm');
     try {
         askOk(project, { action: 'confirm', state: readState(doc) });
     } catch (error) {
@@ -1299,6 +1325,8 @@ function placeSheets(doc, sheets, { newPage = true, background, press = false } 
             while (newPage && emptyPage(target) && target.history.position > before && target.history.canUndo)
                 target.undo();
         };
+        running = { sheet: i + 1, total: sheets.length, name: sheetName(sheet) };
+        progress(sheet.project, 'plan');
         try {
             if (newPage)
                 pageFor(target, sheet, !i || emptyPage(target));
@@ -1311,8 +1339,10 @@ function placeSheets(doc, sheets, { newPage = true, background, press = false } 
             placed++;
         } catch (error) {
             dropPage();
-            if (sheets.length === 1)
+            if (sheets.length === 1) {
+                progress(sheet.project, 'failed');
                 throw error;
+            }
             failed.push(`${sheetName(sheet)}: ${error.message}`);
             if (!error.code) { // não veio do motor: as seguintes falhavam da mesma maneira
                 failed.push(...sheets.slice(i + 1).map(s => `${sheetName(s)}: não se tentou`));
@@ -1320,6 +1350,7 @@ function placeSheets(doc, sheets, { newPage = true, background, press = false } 
             }
         }
     }
+    progress(sheets[0].project, placed ? 'done' : 'failed', { placed });
     if (sheets.length === 1)
         return placed ? [...lines] : null;
     return [`${placed} de ${sheets.length} folha(s) colocada(s).`, ...(failed.length ? ['Ficaram de fora:', ...failed] : []), ...lines];
@@ -1460,7 +1491,17 @@ function update(doc, project) {
         return null;
     const changes = plan.instances.length > 0, actions = [];
     if (changes)
-        actions.push({ label: 'Atualizar', run: () => carryOut(doc, project, plan) });
+        actions.push({ label: 'Atualizar', run: () => {
+            running = { sheet: 1, total: 1, name: 'Atualização' };
+            try {
+                const lines = carryOut(doc, project, plan);
+                progress(project, 'done');
+                return lines;
+            } catch (error) {
+                progress(project, 'failed');
+                throw error;
+            }
+        } });
     if (changes || plan.conflicts.length)
         actions.push({ label: 'Ver primeiro o que muda (imagem)', run: () => showChanges(doc, project) });
     const inks = wrongInks(doc), wrong = inks.flatMap(c => c.objects), hidden = wrong.filter(o => o.picture).length, black = wrong.length - hidden;

@@ -78,6 +78,13 @@ class WindowTests(unittest.TestCase):
             window.all.set(False)
             service.waiting = []
             self.assertTrue(wait(lambda: window.rows and not window.filtered.winfo_ismapped()), log())
+        affinity = window.worker.service.roots[0] / "affinity"
+        affinity.mkdir(exist_ok=True)
+        (affinity / "progress.json").write_text('{"step": "apply", "sheet": 1, "total": 2, "done": 5, "of": 10}', encoding="utf-8")
+        self.assertTrue(wait(lambda: window.progress_window and "folha 1 de 2" in window.progress_text.get()), log())
+        self.assertAlmostEqual(window.progress_bar["value"], 25)
+        (affinity / "progress.json").write_text('{"step": "done", "total": 2, "placed": 2}', encoding="utf-8")
+        self.assertTrue(wait(lambda: window.progress_text.get() == "Pronto: 2 de 2 folha(s)."), window.progress_text.get())
         window.help()
         window.projects()
         with mock.patch("graphicsync.service.recycle", lambda folder: folder.rename(home / "reciclagem")):
